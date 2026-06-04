@@ -1,10 +1,12 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import OpenAI from 'openai';
 import dotenv from 'dotenv';
 import path from 'path';
-import axios from 'axios';
 
 // Load env vars explicitly
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+
+const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+const MODEL = 'gpt-4.1-nano';
 
 // Define fallback first or use function declaration
 const basicFallback = (title: string): string => {
@@ -12,116 +14,113 @@ const basicFallback = (title: string): string => {
 };
 
 export const extractKeywords = async (fullTitle: string): Promise<string> => {
-    // Access env var at runtime
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.OPENAI_API_KEY;
 
     if (!apiKey) {
-        console.warn('Gemini API Key not found. Falling back to basic extraction.');
+        console.warn('OpenAI API Key not found. Falling back to basic extraction.');
         return basicFallback(fullTitle);
     }
 
     try {
-        const genAI = new GoogleGenerativeAI(apiKey);
-        const model = genAI.getGenerativeModel({
-            model: "gemini-2.0-flash-lite",
-            generationConfig: { responseMimeType: "application/json" }
+        const res = await openai.chat.completions.create({
+            model: MODEL,
+            response_format: { type: 'json_object' },
+            messages: [
+                {
+                    role: 'system',
+                    content: `You are an expert AliExpress Sourcing Agent specializing in identifying OEM factory products.
+Your goal is to transform a cluttered Amazon title into a high-converting AliExpress search query.
+
+### STRICT EXTRACTION RULES:
+
+1. **BRAND & MODEL PURGE**:
+- Remove ALL brand names and specific model numbers UNLESS they are globally recognized Tier-1 brands (e.g., Apple, Samsung, Sony, Nike, Tesla).
+- Specifically delete "private labels," "dropshipping brands," and "obscure alphanumeric model codes" (e.g., Delete "eufy", "Omni C20", "WOLFBOX", "A1234").
+
+2. **ESSENTIAL PRODUCT NOUNS**:
+- Extract the core, generic descriptive nouns that define the object (e.g., "Robot Vacuum", "Mop Combo", "Self Emptying").
+- Use common industry terms that an OEM factory would use in their listing.
+
+3. **CRITICAL TECHNICAL SPECS**:
+- Keep the performance numbers that distinguish the hardware (e.g., "7000Pa", "3.35-Inch", "160PSI").
+- Specs are often the only way to find the exact same factory model on AliExpress.
+
+4. **ACCESSORY COMPATIBILITY**:
+- If the item is an accessory, keep the target device name (e.g., "For Tesla Model Y", "For iPhone 15").
+
+5. **CLEANING & RANKING**:
+- Remove marketing "fluff" (Premium, Upgraded, Hands-free, 2026 New).
+- Arrange keywords by importance: [Core Item] + [Key Spec] + [Defining Feature].
+
+### OUTPUT INSTRUCTION:
+- Return a JSON object with a single key "keywords".
+- The value must be a string of 3 to 6 optimized keywords.
+
+Example Input: "eufy Robot Vacuum Omni C20, 7000 Pa, Self Emptying"
+Example Output: {"keywords": "Robot Vacuum Mop Combo 7000Pa Self Emptying"}`
+                },
+                {
+                    role: 'user',
+                    content: `Amazon Product Title: "${fullTitle}"\nReturn JSON with a single key "keywords".`
+                }
+            ]
         });
 
-        const prompt = `You are an expert AliExpress Sourcing Agent specializing in identifying OEM factory products.
-        Your goal is to transform a cluttered Amazon title into a high-converting AliExpress search query.
+        const json = JSON.parse(res.choices[0].message.content ?? '{}');
+        const keywords = json.keywords ?? basicFallback(fullTitle);
 
-        Amazon Product Title: "${fullTitle}"
-
-        ### STRICT EXTRACTION RULES:
-
-        1. **BRAND & MODEL PURGE**: 
-        - Remove ALL brand names and specific model numbers UNLESS they are globally recognized Tier-1 brands (e.g., Apple, Samsung, Sony, Nike, Tesla).
-        - Specifically delete "private labels," "dropshipping brands," and "obscure alphanumeric model codes" (e.g., Delete "eufy", "Omni C20", "WOLFBOX", "A1234").
-
-        2. **ESSENTIAL PRODUCT NOUNS**: 
-        - Extract the core, generic descriptive nouns that define the object (e.g., "Robot Vacuum", "Mop Combo", "Self Emptying").
-        - Use common industry terms that an OEM factory would use in their listing.
-
-        3. **CRITICAL TECHNICAL SPECS**: 
-        - Keep the performance numbers that distinguish the hardware (e.g., "7000Pa", "3.35-Inch", "160PSI").
-        - Specs are often the only way to find the exact same factory model on AliExpress.
-
-        4. **ACCESSORY COMPATIBILITY**: 
-        - If the item is an accessory, keep the target device name (e.g., "For Tesla Model Y", "For iPhone 15").
-
-        5. **CLEANING & RANKING**: 
-        - Remove marketing "fluff" (Premium, Upgraded, Hands-free, 2026 New).
-        - Arrange keywords by importance: [Core Item] + [Key Spec] + [Defining Feature].
-
-        ### OUTPUT INSTRUCTION:
-        - Return a JSON object with a single key "keywords".
-        - The value must be a string of 3 to 6 optimized keywords.
-
-        Example Input: "eufy Robot Vacuum Omni C20, 7000 Pa, Self Emptying"
-        Example Output: {"keywords": "Robot Vacuum Mop Combo 7000Pa Self Emptying"}
-
-        Search Query: ${fullTitle}
-        Return JSON with a single key "keywords".
-        `;
-        const result = await model.generateContent(prompt);
-
-        const responseText = result.response.text();
-        const jsonResponse = JSON.parse(responseText);
-        const keywords = jsonResponse.keywords;
-        //const text = result.response.text().trim();
-
-        console.log(`Gemini extracted keywords: "${keywords}"`);
+        console.log(`OpenAI extracted keywords: "${keywords}"`);
         return keywords;
 
     } catch (error) {
-        console.error('Gemini Error:', error);
+        console.error('OpenAI Error:', error);
         return basicFallback(fullTitle);
     }
 };
 
 
 export const validateProductMatch = async (amazonTitle: string, aliTitle: string, priceRatio: number): Promise<{ isMatch: boolean; confidence: number }> => {
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) return { isMatch: true, confidence: 50 };
 
     try {
-        const genAI = new GoogleGenerativeAI(apiKey);
-        const model = genAI.getGenerativeModel({
-            model: "gemini-2.0-flash-lite",
-            generationConfig: { responseMimeType: "application/json" }
+        const res = await openai.chat.completions.create({
+            model: MODEL,
+            response_format: { type: 'json_object' },
+            messages: [
+                {
+                    role: 'system',
+                    content: `You are a strict e-commerce validation bot.
+Determine if these two product titles refer to the SAME core product category and type.
+
+Rules:
+- If they are completely different items, confidence must be 0.
+- If one is an accessory (case, part) and the other is the main unit, confidence must be 0.
+- If they are the same product type, confidence > 80.
+
+Respond with this JSON structure ONLY:
+{
+    "match": boolean,
+    "confidence": number,
+    "reason": string
+}`
+                },
+                {
+                    role: 'user',
+                    content: `Compare:
+1. Amazon: "${amazonTitle}"
+2. AliExpress: "${aliTitle}"
+
+Context: The AliExpress price is ${Math.round(priceRatio * 100)}% of the Amazon price.
+
+Return JSON.`
+                }
+            ]
         });
 
-        // Update prompt: Remove unnecessary descriptions and clarify JSON schema
-        const prompt = `
-        You are a strict e-commerce validation bot.
-        Determine if these two product titles refer to the SAME core product category and type.
-        
-        Compare:
-        1. Amazon: "${amazonTitle}"
-        2. AliExpress: "${aliTitle}"
-        
-        Context: The AliExpress price is ${Math.round(priceRatio * 100)}% of the Amazon price.
-        
-        Rules:
-        - If they are completely different items, confidence must be 0.
-        - If one is an accessory (case, part) and the other is the main unit, confidence must be 0.
-        - If they are the same product type, confidence > 80.
-        
-        Respond with this JSON structure ONLY:
-        {
-            "match": boolean,
-            "confidence": number,
-            "reason": string
-        }
-        `;
+        const text = res.choices[0].message.content ?? '{}';
 
-        const result = await model.generateContent(prompt);
-        let text = result.response.text();
-
-        // Safety: Remove markdown code blocks and trim whitespace
-        text = text.replace(/```json|```/g, '').trim();
-
-        console.log(`[DEBUG] Gemini Raw Response: ${text}`); // Debug log to verify actual response
+        console.log(`[DEBUG] OpenAI Raw Response: ${text}`);
 
         let json;
         try {
@@ -143,101 +142,73 @@ export const validateProductMatch = async (amazonTitle: string, aliTitle: string
         };
 
     } catch (error) {
-        console.error('Gemini Validation Error:', error);
+        console.error('OpenAI Validation Error:', error);
         return { isMatch: true, confidence: 50 }; // Default value on error
     }
 };
-async function urlToGenerativePart(url: string) {
-    try {
-        const response = await axios.get(url, { responseType: 'arraybuffer' });
-        return {
-            inlineData: {
-                data: Buffer.from(response.data).toString('base64'),
-                mimeType: response.headers['content-type'] || 'image/jpeg',
-            },
-        };
-    } catch (error) {
-        console.error(`Failed to download image: ${url}`);
-        return null;
-    }
-}
 
 export const compareProductImages = async (
     amazonImageUrl: string,
     candidates: Array<{ id: string, imageUrl: string, title: string }>
 ): Promise<string | null> => {
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) return candidates[0]?.id || null;
 
     try {
-        const genAI = new GoogleGenerativeAI(apiKey);
-        // Using gemini-2.0-flash-lite as it is optimized for multimodal high-volume tasks
-        const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash-lite" });
+        console.log('Comparing images via OpenAI vision...');
 
-        console.log('Downloading images for comparison...');
-        const amazonImagePart = await urlToGenerativePart(amazonImageUrl);
+        const candidateImageContent = candidates.map((cand, i) => ({
+            type: 'image_url' as const,
+            image_url: { url: cand.imageUrl }
+        }));
 
-        if (!amazonImagePart) {
-            console.warn('Could not download Amazon image, skipping visual check.');
-            return candidates[0]?.id || null;
-        }
+        const res = await openai.chat.completions.create({
+            model: MODEL,
+            messages: [
+                {
+                    role: 'user',
+                    content: [
+                        {
+                            type: 'text',
+                            text: `You are a visual product matcher.
+The first image is the Amazon product (Target). The remaining ${candidates.length} images are AliExpress candidates.
 
-        const candidateParts = [];
-        const validCandidates = [];
+Task: Identify which Candidate Image shows the EXACT SAME product as the Target Image.
 
-        for (const cand of candidates) {
-            const part = await urlToGenerativePart(cand.imageUrl);
-            if (part) {
-                candidateParts.push(part);
-                validCandidates.push(cand);
-            }
-        }
+Consider:
+- Shape, buttons, ports, logo placement (if visible).
+- Ignore minor color differences if the model is clearly the same.
+- Ignore watermark differences.
 
-        if (validCandidates.length === 0) return null;
+Candidates are ordered 1 to ${candidates.length}.
+Return the index (1-based) of the best match.
+If none are a good match, return 0.
 
-        const prompt = `
-        You are a visual product matcher.
-        Target Image is the Amazon product we want.
-        Candidate Images are from AliExpress.
-        
-        Task: Identify which Candidate Image shows the EXACT SAME product as the Target Image.
-        
-        Consider:
-        - Shape, buttons, ports, logo placement (if visible).
-        - Ignore minor color differences if the model is clearly the same.
-        - Ignore watermark differences.
-        
-        Candidates are ordered 1 to ${validCandidates.length}.
-        Return the index (1-based) of the best match.
-        If none are a good match, return 0.
-        
-        Format: Just the number (0-${validCandidates.length}).
-        `;
+Format: Just the number (0-${candidates.length}).`
+                        },
+                        { type: 'image_url', image_url: { url: amazonImageUrl } },
+                        ...candidateImageContent
+                    ]
+                }
+            ]
+        });
 
-        // Input order: Prompt, Amazon Image, ...Candidate Images
-        const result = await model.generateContent([
-            prompt,
-            amazonImagePart,
-            ...candidateParts
-        ]);
-
-        const text = result.response.text().trim();
+        const text = (res.choices[0].message.content ?? '').trim();
         const selectedIndex = parseInt(text);
 
-        console.log(`Gemini Visual Match Result: ${text}`);
-        validCandidates.forEach((candidate, index) => {
+        console.log(`OpenAI Visual Match Result: ${text}`);
+        candidates.forEach((candidate, index) => {
             console.log(`Candidate ${index + 1} aliexpress imageUrl: ${candidate.imageUrl}`);
         });
 
-        if (!isNaN(selectedIndex) && selectedIndex > 0 && selectedIndex <= validCandidates.length) {
-            // Index is 1-based
-            return validCandidates[selectedIndex - 1].id;
+        if (!isNaN(selectedIndex) && selectedIndex > 0 && selectedIndex <= candidates.length) {
+            return candidates[selectedIndex - 1].id;
         }
 
-        return null; // None matched well enough
+        return null;
 
     } catch (error) {
-        console.error('Gemini Visual Comparison Error:', error);
+        console.error('OpenAI Visual Comparison Error:', error);
         return candidates[0]?.id || null; // Fallback to first
     }
 };

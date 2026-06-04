@@ -13,7 +13,6 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@google/generative-ai": "^0.24.1",
     "@prisma/client": "^5.10.2",
     "axios": "^1.13.2",
     "cors": "^2.8.5",
@@ -22,6 +21,7 @@
     "express": "^5.2.1",
     "fastest-levenshtein": "^1.0.16",
     "node-cache": "^5.1.2",
+    "openai": "^6.42.0",
     "sharp": "^0.34.5"
   },
   "devDependencies": {
