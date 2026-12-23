@@ -53,7 +53,7 @@ const PRODUCT_NOUNS: string[][] = [
 const ACCESSORY_WORDS = new Set([
     'case', 'cover', 'covers', 'sleeve', 'skin', 'sticker', 'stickers', 'decal', 'protector', 'film', 'strap', 'straps',
     'keycap', 'keycaps', 'switches', 'replacement', 'replace', 'replaceable', 'spare', 'parts', 'part', 'refill', 'refills', 'accessories', 'accessory',
-    'pcb', 'keychain', 'toy', 'toys', 'diy', 'pouch', 'puller', 'housing', 'shell', 'repair',
+    'pcb', 'poster', 'wallpaper', 'sign', 'figurine', 'gasket', 'liner', 'liners', 'keychain', 'toy', 'toys', 'diy', 'pouch', 'puller', 'housing', 'shell', 'repair',
 ]);
 
 /** These only make an accessory when they directly follow the product noun ("monitor stand"). */
@@ -63,10 +63,14 @@ const TRAILING_ACCESSORY = new Set([
     'base', 'motor', 'pump', 'stylus', 'light', 'lights', 'board', 'plate', 'tips', 'eartips', 'hook', 'cap', 'caps', 'mat', 'wheel', 'remote', 'connector', 'splitter', 'shelf', 'converter', 'riser',
 ]);
 
+/** Parts that sellers also write one word later ("blender sip lid"). */
+const PARTS = new Set(['lid', 'lids', 'blade', 'blades', 'cutter', 'tray', 'rack', 'seal']);
+
 /** People buy these for the name, so another brand is not "the same thing for less". */
 const NAME_BRANDS = new Set([
     'apple', 'samsung', 'sony', 'bose', 'google', 'microsoft', 'nintendo', 'playstation', 'xbox', 'beats', 'jbl', 'sennheiser', 'marshall', 'sonos',
     'lego', 'dyson', 'nike', 'adidas', 'garmin', 'fitbit', 'gopro', 'dji', 'canon', 'nikon', 'fujifilm', 'kindle', 'logitech', 'razer', 'steelseries', 'corsair',
+    'ninja', 'nutribullet', 'blendjet', 'vitamix', 'cuisinart', 'breville', 'oster', 'hoover', 'bissell', 'noco', 'ryobi', 'craftsman', 'weber', 'coleman', 'graco',
     'nespresso', 'keurig', 'kitchenaid', 'philips', 'braun', 'dewalt', 'makita', 'milwaukee', 'bosch', 'stanley', 'yeti', 'owala', 'crocs', 'shark', 'irobot', 'roomba',
     'lenovo', 'dell', 'hp', 'asus', 'acer', 'lg', 'intel', 'amd', 'nvidia', 'sandisk', 'seagate', 'crucial', 'kingston', 'anker', 'ugreen', 'xiaomi',
 ]);
@@ -144,6 +148,8 @@ function compareSpecs(amazon: string, ali: string): { fit: number; count: number
     }
     return { fit: total ? Math.max(0, got / total) : 0.5, count: total };
 }
+
+const TWO_WORD_BRANDS = ['magic bullet', 'hamilton beach', 'black decker', 'instant pot', 'crock pot', 'fisher price', 'hot wheels'];
 
 const STOP_WORDS = new Set([
     'a', 'an', 'and', 'or', 'the', 'of', 'in', 'on', 'to', 'by', 'from', 'with', 'for', 'w', 'all', 'any', 'your', 'is', 'as', 'at', 'up', 'one', 'plus',
@@ -274,7 +280,8 @@ export function parseTitle(title: string): ParsedTitle {
         broadWords = queryWords.slice(0, 3);
     }
     const join = (list: string[]) => [...new Set(list)].join(' ');
-    const brand = words(normalized).slice(0, 2).find(w => NAME_BRANDS.has(w)) ?? null;
+    const firstWords = words(normalized).slice(0, 2);
+    const brand = TWO_WORD_BRANDS.find(b => b === firstWords.join(' ')) ?? firstWords.find(w => NAME_BRANDS.has(w)) ?? null;
     const withBrand = (list: string[]) => join(brand ? [brand, ...list] : list);
     const query = withBrand(queryWords);
     const nameOnly = noun ? withBrand([...context.filter(c => !noun.name.includes(c)), ...noun.name.split(' ')]) : '';
@@ -317,7 +324,10 @@ export function scoreCandidate(amazon: ParsedTitle, aliTitle: string): MatchVerd
     const partWords = words(part);
     const amazonHead = new Set(words(amazon.head));
 
-    if (amazon.brand && !partWords.includes(amazon.brand)) {
+    if (/^(for|fits?|compatible)\b/.test(normalized) && !/^(for|fits?|compatible)\b/.test(amazon.normalized)) {
+        return { ok: false, score: 0, reason: 'made for another product' };
+    }
+    if (amazon.brand && indexOfPhrase(part, amazon.brand) < 0) {
         return { ok: false, score: 0, reason: `not ${amazon.brand}` };
     }
 
@@ -333,6 +343,8 @@ export function scoreCandidate(amazon: ParsedTitle, aliTitle: string): MatchVerd
         if (next && TRAILING_ACCESSORY.has(next) && !amazonHead.has(next)) {
             return { ok: false, score: 0, reason: `accessory (${name} ${next})` };
         }
+        const component = partWords.slice(at + nounWords.length, at + nounWords.length + 2).find(w => PARTS.has(w) && !amazonHead.has(w));
+        if (at >= 0 && component) return { ok: false, score: 0, reason: `part (${component})` };
     }
 
     // The first product a seller names is what they sell; ours further along is usually a stuffed keyword.

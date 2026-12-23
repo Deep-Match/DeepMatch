@@ -68,3 +68,13 @@ test('products outside the dictionary still have to share the product name', () 
     assert.equal(accepts(pad, 'PVC Kids Flight Sleeping Footrest Pillow Inflatable Travel Foot Rest Pillow Foot Pad'), false);
     assert.equal(accepts('Digital Picture Frame 10.1 inch WiFi', 'AC Adapter for Sony Digital Picture Photo Frame Power Supply'), false);
 });
+
+test('parts and decorations are not the product', () => {
+    const blender = 'Saisi Purple Digital Display Portable Blender, 15 oz';
+    assert.equal(accepts(blender, 'Purple cat cartoon character digital wallpaper, Furries in a Blender Poster Vintage Metal Tin sign'), false);
+    assert.equal(accepts('Portable Personal 18 Oz Blender', 'Blender Sip Lid For Ninja Blast Portable Blender Cups 18 Oz'), false);
+    assert.equal(accepts('Smoothie Blender, 48 oz Jar 650 W', '2pcs/set Blender Cutter Blade with Rubber Gasket Fits for Hamilton Beach Kitchen Blender'), false);
+    assert.equal(accepts('XL Air Fryer 5-Qt, Nonstick Crisper Plate', 'For Ninja Foodi 11 Quart Air Fryer- 2PCS Grilling Pan Grill Plate Crisper Rack Tray'), false);
+    assert.equal(accepts('Magic Bullet 4 Piece Personal Blender MBR-0401WM', 'Portable Fruit Juice Blenders Personal Electric Mini Bottle USB 6 Blades Juicer Cup'), false);
+    assert.ok(accepts('Portable Blender 500Ml Usb Rechargeable Juicer With 6 Blades', '500ML Portable Blender with Lid Rechargeable Wireless Juicer 16 Stainless Blades USB Smoothie'));
+});
