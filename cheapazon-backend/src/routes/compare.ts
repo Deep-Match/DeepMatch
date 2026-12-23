@@ -2,6 +2,7 @@ import express, { Request, Response } from 'express';
 import { searchAliExpress, getAliExpressProductDetails, MIN_SAVINGS_RATIO } from '../services/aliexpress';
 import { AliExpressProduct, AmazonProduct, ComparisonResponse } from '../types';
 import prisma from '../lib/prisma';
+import { foreignBrand } from '../services/matching';
 
 const router = express.Router();
 
@@ -41,7 +42,9 @@ async function lookup(product: AmazonProduct): Promise<ComparisonResponse> {
         return { found: false };
     }
 
-    const old = cached?.matchResult;
+    // Matches stored before the brand rule was added must not come back.
+    const stored = cached?.matchResult;
+    const old = stored && !foreignBrand(product.title, stored.aliTitle) ? stored : null;
     if (cached && old) {
         if (age(old.lastChecked) < PRICE_TTL) {
             return toResponse({

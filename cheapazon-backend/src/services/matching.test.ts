@@ -47,6 +47,16 @@ test('a well-known brand only matches the same brand', () => {
     assert.equal(accepts('LEGO Star Wars Millennium Falcon 75375', 'LED Light For Lego 75375 Star Wars Millennium Falcon'), false);
 });
 
+test('a well-known brand the Amazon item does not have is rejected', () => {
+    const drill = 'AVID POWER 20V Cordless Electric Power Drill Driver Set 3/8" for Home DIY with 22 Accessories, Charger';
+    assert.equal(accepts(drill, 'Dewalt DCD800 2000RPM Cordless Drill Driver 20V'), false);
+    assert.equal(accepts(drill, '20V Cordless Drill Driver DEWALT DCD805 Brushless Electric Drill'), false);
+    const verdict = (ali: string) => scoreCandidate(parseTitle(drill), ali);
+    assert.ok(verdict('21V Cordless Drill Electric Power Drill Driver Set with Charger').ok);
+    assert.ok(verdict('Brushless Cordless Drill Driver Compatible with Makita 18V Battery Electric Drill').ok);
+    assert.ok(accepts('Wireless Gaming Mouse Tri-Mode PAW3395 26000 DPI', 'ATTACK SHARK X3 Wireless Gaming Mouse Tri-Mode PAW3395 26K DPI'));
+});
+
 test('rejects another size and prefers the one with the same specs', () => {
     const tablet = 'Kids Tablet 10 inch Android 14, 4GB RAM 64GB ROM, WiFi 6, Dual Camera';
     assert.equal(accepts(tablet, 'BDF 7 Inch Kid Tablet Android 13, 4GB RAM 64GB ROM, Dual Camera'), false);

@@ -73,6 +73,14 @@ const NAME_BRANDS = new Set([
     'ninja', 'nutribullet', 'blendjet', 'vitamix', 'cuisinart', 'breville', 'oster', 'hoover', 'bissell', 'noco', 'ryobi', 'craftsman', 'weber', 'coleman', 'graco',
     'nespresso', 'keurig', 'kitchenaid', 'philips', 'braun', 'dewalt', 'makita', 'milwaukee', 'bosch', 'stanley', 'yeti', 'owala', 'crocs', 'shark', 'irobot', 'roomba',
     'lenovo', 'dell', 'hp', 'asus', 'acer', 'lg', 'intel', 'amd', 'nvidia', 'sandisk', 'seagate', 'crucial', 'kingston', 'anker', 'ugreen', 'xiaomi',
+    'hitachi', 'metabo', 'worx', 'greenworks', 'skil', 'waterpik', 'brita', 'contigo', 'delonghi', 'theragun', 'hyperice', 'casio', 'seiko', 'rolex',
+    'gucci', 'puma', 'lululemon', 'carhartt', 'oakley', 'disney', 'pokemon', 'barbie', 'nerf', 'sonicare', 'foreo', 'revlon', 'conair', 'wahl', 'gillette', 'airpods',
+]);
+
+/** Often named only for compatibility or as a chip, or an ordinary word: these count as the maker only when they open the title. */
+const OPENING_ONLY = new Set([
+    'apple', 'samsung', 'sony', 'google', 'microsoft', 'nintendo', 'playstation', 'xbox', 'garmin', 'fitbit', 'gopro', 'dji', 'canon', 'nikon', 'fujifilm', 'kindle',
+    'lenovo', 'dell', 'hp', 'asus', 'acer', 'lg', 'intel', 'amd', 'nvidia', 'sandisk', 'seagate', 'crucial', 'kingston', 'xiaomi', 'airpods', 'beats', 'marshall', 'shark', 'ninja', 'stanley', 'weber',
 ]);
 
 /** Units that decide the size of the product: a different value is a different product. */
@@ -149,7 +157,7 @@ function compareSpecs(amazon: string, ali: string): { fit: number; count: number
     return { fit: total ? Math.max(0, got / total) : 0.5, count: total };
 }
 
-const TWO_WORD_BRANDS = ['magic bullet', 'hamilton beach', 'black decker', 'instant pot', 'crock pot', 'fisher price', 'hot wheels'];
+const TWO_WORD_BRANDS = ['magic bullet', 'hamilton beach', 'black decker', 'instant pot', 'crock pot', 'fisher price', 'hot wheels', 'oral b', 'hydro flask', 'under armour', 'north face', 'ray ban'];
 
 const STOP_WORDS = new Set([
     'a', 'an', 'and', 'or', 'the', 'of', 'in', 'on', 'to', 'by', 'from', 'with', 'for', 'w', 'all', 'any', 'your', 'is', 'as', 'at', 'up', 'one', 'plus',
@@ -181,6 +189,8 @@ export interface ParsedTitle {
     /** Descriptive words used for scoring. */
     tokens: string[];
     normalized: string;
+    /** The Amazon title as received. */
+    title: string;
     /** Word pairs from the product name ("sleeping pad"), used when the noun is not in the dictionary. */
     namePairs: string[];
 }
@@ -289,7 +299,7 @@ export function parseTitle(title: string): ParsedTitle {
     const queries = [...new Set([detail, query, withBrand(broadWords), nameOnly])].filter(Boolean);
     const nameWords = words(firstSegment.replace(/\b\d.*$/, '')).filter(w => informative(w) && !looksLikeBrandOrModel(w, title)).slice(0, 5).map(stem);
     const namePairs = nameWords.slice(1).map((w, i) => `${nameWords[i]} ${w}`);
-    return { nouns: noun ? noun.group : [], brand, query, queries, context, head, tokens, normalized, namePairs };
+    return { nouns: noun ? noun.group : [], brand, query, queries, context, head, tokens, normalized, title, namePairs };
 }
 
 /** The two or three specs worth searching for: size first, then distinguishing features. */
@@ -318,6 +328,29 @@ const COMMON_FIRST_WORDS = new Set([
     'fast', 'charging', 'power', 'noise', 'true', 'open', 'over', 'sleep', 'ring', 'video', 'wifi', 'hd', '4k', '2k', '1080p', 'tire', 'jump', 'insulated', 'nail', 'makeup', 'neck', 'foot', 'back', 'ergonomic', 'memory', 'weighted', 'blackout', 'ultrasonic', 'cool', 'essential', 'gym', 'womens', 'mens', 'kids', 'toddler',
 ]);
 
+/**
+ * A famous brand on the AliExpress side that the Amazon item does not have. At these prices it is often a copy,
+ * and it is not what the shopper is looking at. "Battery for Makita" only names what it fits, so that is allowed.
+ */
+export function foreignBrand(amazonTitle: string, aliTitle: string): string | null {
+    const plain = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const amazon = ` ${plain(amazonTitle)} `;
+    const ali = plain(aliTitle);
+    const list = ali.split(' ');
+    const twoWords = TWO_WORD_BRANDS.find(b => ` ${ali} `.includes(` ${b} `) && !amazon.includes(` ${b} `) && !namedForFit(list, list.findIndex((w, i) => `${w} ${list[i + 1]}` === b)));
+    if (twoWords) return twoWords;
+    return list.find((w, i) => NAME_BRANDS.has(w) && (i === 0 || !OPENING_ONLY.has(w)) && !amazon.includes(` ${w} `) && !namedForFit(list, i)) ?? null;
+}
+
+/** True for "for Makita", "compatible with DeWalt 20V Milwaukee": only brands and numbers stand between the word and the brand. */
+function namedForFit(list: string[], at: number): boolean {
+    for (let i = at - 1; i >= 0; i--) {
+        if (/^(for|fits?|compatible|suitable|replaces?|replacement|adapts?|like)$/.test(list[i])) return true;
+        if (!NAME_BRANDS.has(list[i]) && !/^(with|to|and|or|\d+v?|v|original|battery|batteries)$/.test(list[i])) return false;
+    }
+    return false;
+}
+
 export function scoreCandidate(amazon: ParsedTitle, aliTitle: string): MatchVerdict {
     const normalized = normalizeTitle(aliTitle);
     const part = productPart(normalized);
@@ -330,6 +363,8 @@ export function scoreCandidate(amazon: ParsedTitle, aliTitle: string): MatchVerd
     if (amazon.brand && indexOfPhrase(part, amazon.brand) < 0) {
         return { ok: false, score: 0, reason: `not ${amazon.brand}` };
     }
+    const other = foreignBrand(amazon.title, aliTitle);
+    if (other) return { ok: false, score: 0, reason: `other brand (${other})` };
 
     if (amazon.nouns.length) {
         const name = amazon.nouns
