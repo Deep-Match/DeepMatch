@@ -13,7 +13,7 @@ export interface ToastProps {
 }
 
 const Toast: React.FC<ToastProps> = ({ match, onClose }) => {
-    const { savings, currency, aliPrice, affiliateUrl, imageUrl } = match;
+    const { aliTitle, savings, currency, aliPrice, affiliateUrl, imageUrl } = match;
 
     // Calculate discount percentage
     const originalPrice = savings + aliPrice;
@@ -29,6 +29,7 @@ const Toast: React.FC<ToastProps> = ({ match, onClose }) => {
                     {/* Close Button */}
                     <button
                         onClick={onClose}
+                        aria-label="Close"
                         className="absolute top-2 right-2 p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors"
                     >
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -50,9 +51,11 @@ const Toast: React.FC<ToastProps> = ({ match, onClose }) => {
                         <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 mb-1">
                                 <span className="bg-gradient-to-r from-orange-500 to-red-600 text-transparent bg-clip-text text-xs font-black uppercase tracking-wider">
-                                    FOUND IT CHEAPER
+                                    Similar item for less
                                 </span>
                             </div>
+
+                            <p className="text-xs text-gray-600 leading-snug line-clamp-2 mb-1" title={aliTitle}>{aliTitle}</p>
 
                             <div className="mb-2">
                                 <p className="text-gray-500 text-xs line-through flex items-center gap-1">
@@ -71,13 +74,17 @@ const Toast: React.FC<ToastProps> = ({ match, onClose }) => {
                             <a
                                 href={affiliateUrl}
                                 target="_blank"
-                                rel="noopener noreferrer"
+                                rel="noopener noreferrer sponsored"
                                 className="block w-full text-center bg-gray-900 hover:bg-black text-white text-sm font-bold py-2 px-4 rounded-lg shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-0.5 active:translate-y-0"
                             >
-                                View Deal & Save {currency} {savings.toFixed(2)}
+                                See it on AliExpress
                             </a>
                         </div>
                     </div>
+
+                    <p className="mt-3 text-[11px] leading-snug text-gray-500">
+                        Similar, not always identical. Shipping and tax may be extra. Affiliate link: we may earn a commission, at no extra cost to you.
+                    </p>
                 </div>
             </div>
         </div>

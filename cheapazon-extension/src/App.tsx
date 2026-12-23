@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { isSupportedSite } from './utils/currency'
 
-type ContentStatus = 'idle' | 'scanning' | 'found' | 'not_found' | 'error' | 'not_product' | 'paused'
+type ContentStatus = 'idle' | 'scanning' | 'found' | 'not_found' | 'error' | 'unreadable' | 'not_product' | 'paused' | 'needs_reload'
 
 type MatchData = {
   aliTitle: string
@@ -67,7 +68,7 @@ function App() {
           const tab = tabs[0]
           const url = tab?.url || ''
           activeTabUrl = url
-          const amazon = /amazon\.(com|ca)/.test(url)
+          const amazon = URL.canParse(url) && isSupportedSite(new URL(url).hostname)
           setIsAmazon(amazon)
 
           // Initial read of dmLiveStatus (for when popup opens after scan already ran)
@@ -92,6 +93,8 @@ function App() {
 
               port.onDisconnect.addListener(() => {
                 portRef.current = null
+                // Nobody is listening: the page was opened before the extension was installed or updated.
+                if (chrome.runtime.lastError) setContentStatus('needs_reload')
               })
             } catch {
               // Port failure doesn't affect isAmazon — URL is the sole decider
@@ -159,6 +162,33 @@ function App() {
         return <StateNotFound />
       case 'not_product':
         return <StateNotProduct />
+      case 'error':
+        return (
+          <StateMessage
+            title="Price search is unavailable"
+            text="We couldn't reach the price search. Please try again in a moment."
+            action="Try again"
+            onAction={() => portRef.current?.postMessage({ type: 'retry' })}
+          />
+        )
+      case 'unreadable':
+        return (
+          <StateMessage
+            title="Couldn't read this product's price"
+            text="It may be out of stock, need an option selected, or be shown in a currency other than USD or CAD."
+            action="Try again"
+            onAction={() => portRef.current?.postMessage({ type: 'retry' })}
+          />
+        )
+      case 'needs_reload':
+        return (
+          <StateMessage
+            title="Reload this page to start"
+            text="It was opened before Deep Match was installed or updated."
+            action="Reload page"
+            onAction={() => { chrome.tabs.reload(); window.close() }}
+          />
+        )
       case 'paused':
         return <StatePaused />
       default:
@@ -232,9 +262,9 @@ function App() {
           <div className="flex items-center gap-2 text-sm text-gray-600">
             <span>💰</span>
             <span>
-              {stats.dealsFound} deals found
-              {stats.totalSavingsUSD > 0 && ` · Saved $${stats.totalSavingsUSD.toFixed(2)} USD`}
-              {stats.totalSavingsCAD > 0 && ` · Saved $${stats.totalSavingsCAD.toFixed(2)} CAD`}
+              {stats.dealsFound} cheaper {stats.dealsFound === 1 ? 'alternative' : 'alternatives'} found
+              {stats.totalSavingsUSD > 0 && ` · $${stats.totalSavingsUSD.toFixed(2)} USD less in total`}
+              {stats.totalSavingsCAD > 0 && ` · $${stats.totalSavingsCAD.toFixed(2)} CAD less in total`}
             </span>
           </div>
         ) : (
@@ -310,7 +340,7 @@ function StateScanning({ scanStartedAt, complete }: { scanStartedAt: number; com
 }
 
 function StateFound({ match }: { match: MatchData }) {
-  const { savings, currency, aliPrice, affiliateUrl, imageUrl } = match
+  const { aliTitle, savings, currency, aliPrice, affiliateUrl, imageUrl } = match
   const originalPrice = savings + aliPrice
   const discountPercent = originalPrice > 0 ? Math.round((savings / originalPrice) * 100) : 0
 
@@ -335,8 +365,9 @@ function StateFound({ match }: { match: MatchData }) {
               className="inline-block rounded-full font-semibold"
               style={{ background: '#fde7dc', color: '#9a3412', fontSize: '10.5px', padding: '2px 8px' }}
             >
-              FOUND IT CHEAPER
+              SIMILAR ITEM FOR LESS
             </span>
+            <p className="mt-1.5 text-xs text-gray-600 leading-snug line-clamp-2" title={aliTitle}>{aliTitle}</p>
             <div className="mt-1.5">
               <p className="text-xs line-through" style={{ color: '#9ca3af' }}>
                 Amazon {currency} {originalPrice.toFixed(2)}
@@ -351,14 +382,17 @@ function StateFound({ match }: { match: MatchData }) {
             <a
               href={affiliateUrl}
               target="_blank"
-              rel="noopener noreferrer"
+              rel="noopener noreferrer sponsored"
               className="mt-2 block w-full text-center text-white text-xs font-bold py-1.5 px-3 rounded-lg transition-colors hover:opacity-90"
               style={{ backgroundColor: '#111' }}
             >
-              View deal & save {currency} {savings.toFixed(2)}
+              See it on AliExpress
             </a>
           </div>
         </div>
+        <p className="mt-2 leading-snug text-gray-500" style={{ fontSize: '11px' }}>
+          Similar, not always identical. Shipping and tax may be extra. Affiliate link: we may earn a commission, at no extra cost to you.
+        </p>
       </div>
     </div>
   )
@@ -368,8 +402,24 @@ function StateNotFound() {
   return (
     <div className="text-center py-2">
       <div className="text-3xl mb-2">🔍</div>
-      <p className="text-sm font-semibold text-gray-700">No matching product found</p>
-      <p className="mt-1 text-xs text-gray-400">No cheaper AliExpress match for this item.</p>
+      <p className="text-sm font-semibold text-gray-700">No cheaper alternative found</p>
+      <p className="mt-1 text-xs text-gray-400">Nothing similar and cheaper on AliExpress for this item.</p>
+    </div>
+  )
+}
+
+function StateMessage({ title, text, action, onAction }: { title: string; text: string; action: string; onAction: () => void }) {
+  return (
+    <div className="text-center py-2">
+      <p className="text-sm font-semibold text-gray-700">{title}</p>
+      <p className="mt-1 text-xs text-gray-500">{text}</p>
+      <button
+        onClick={onAction}
+        className="mt-3 px-4 py-1.5 rounded-lg text-white text-xs font-semibold hover:opacity-90"
+        style={{ backgroundColor: '#284677' }}
+      >
+        {action}
+      </button>
     </div>
   )
 }
@@ -391,7 +441,7 @@ function StateNonAmazon() {
         <Step num="2" text="We auto-compare it on AliExpress" />
         <Step num="3" text="A banner alerts you if it's cheaper" />
       </div>
-      <p className="text-xs text-gray-400 mb-4">Supported: amazon.com · amazon.ca</p>
+      <p className="text-xs text-gray-500 mb-4">Supported: amazon.com · amazon.ca. Links to AliExpress are affiliate links: we may earn a commission, at no extra cost to you.</p>
       <a
         href="https://www.amazon.com"
         target="_blank"

@@ -1,15 +1,6 @@
 export type Currency = 'USD' | 'CAD';
 
-export const getCurrencyFromDomain = (hostname: string): Currency => {
-    if (hostname.includes('amazon.ca')) {
-        return 'CAD';
-    }
-    return 'USD';
-};
+/** True for amazon.com and amazon.ca only, not amazon.com.au or amazon.com.mx. */
+export const isSupportedSite = (hostname: string): boolean => /(^|\.)amazon\.(com|ca)$/.test(hostname);
 
-export const formatCurrency = (amount: number, currency: Currency): string => {
-    return new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: currency,
-    }).format(amount);
-};
+export const getCurrencyFromDomain = (hostname: string): Currency => (hostname.endsWith('amazon.ca') ? 'CAD' : 'USD');

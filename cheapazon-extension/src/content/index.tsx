@@ -1,15 +1,13 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { getCurrencyFromDomain } from '../utils/currency';
-import { getProductDetails } from '../utils/scraper';
+import { getAsin, getProductDetails } from '../utils/scraper';
+import { recordDeal } from '../utils/stats';
 import Toast from '../components/Toast';
 import StatusBanner from '../components/StatusBanner';
 import type { StatusBannerType } from '../components/StatusBanner';
 import '../style.css';
 
-console.log('Deep Match Content Script Loaded');
-
-type Status = 'idle' | 'scanning' | 'found' | 'not_found' | 'error' | 'not_product' | 'paused';
+type Status = 'idle' | 'scanning' | 'found' | 'not_found' | 'error' | 'unreadable' | 'not_product' | 'paused';
 
 // Tab-scoped state machine
 let currentStatus: Status = 'idle';
@@ -17,6 +15,8 @@ let currentMatch: any = null;
 let scanStartedAt = 0;
 let toastShown = false;
 let popupPort: chrome.runtime.Port | null = null;
+/** Goes up with every scan, so an answer for a product the shopper has left is ignored. */
+let scanId = 0;
 
 function currentSnapshot() {
   return { status: currentStatus, match: currentMatch, scanStartedAt };
@@ -83,98 +83,78 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'deepmatch-popup') return;
   popupPort = port;
   port.onDisconnect.addListener(() => { popupPort = null; });
+  port.onMessage.addListener((message) => { if (message?.type === 'retry') start(); });
   try { port.postMessage(currentSnapshot()); } catch {}
 });
 
-type DebouncedFunction<T extends (...args: any[]) => any> = (...args: Parameters<T>) => void;
+const isEnabled = async () => (await chrome.storage.local.get(['enabled'])).enabled !== false;
 
-function debounce<T extends (...args: any[]) => any>(func: T, wait: number): DebouncedFunction<T> {
-  let timeout: ReturnType<typeof setTimeout> | null = null;
-  return (...args: Parameters<T>) => {
-    if (timeout) clearTimeout(timeout);
-    timeout = setTimeout(() => func(...args), wait);
-  };
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The price can arrive a few seconds after the page itself. */
+async function readProduct(isCurrent: () => boolean) {
+  for (let attempt = 0; ; attempt++) {
+    const product = getProductDetails();
+    if (!product || (product.title && product.price > 0) || attempt === 6 || !isCurrent()) return product;
+    await sleep(700);
+  }
 }
 
-// Fast ASIN check from URL — no DOM parsing needed
-const hasAsinInUrl = () => /\/dp\/[A-Z0-9]{10}/.test(window.location.pathname);
+async function start(delay = 0) {
+  const id = ++scanId;
+  const isCurrent = () => id === scanId;
 
-// Immediately signals scanning state using URL check before debounced full analysis
-const quickInit = async () => {
-  const enabled = await new Promise<boolean>((resolve) => {
-    chrome.storage.local.get(['enabled'], (result) => resolve(result.enabled !== false));
-  });
-  if (!enabled) { setStatus('paused'); return; }
+  if (!(await isEnabled())) { if (isCurrent()) setStatus('paused'); return; }
+  if (!isCurrent()) return;
+  if (!getAsin(window.location.pathname)) { setStatus('not_product'); return; }
 
-  if (hasAsinInUrl()) {
-    toastShown = false;
-    scanStartedAt = Date.now();
-    setStatus('scanning');
-  } else {
-    setStatus('not_product');
-  }
-};
-
-const runAnalysis = async () => {
-  const enabled = await new Promise<boolean>((resolve) => {
-    chrome.storage.local.get(['enabled'], (result) => {
-      resolve(result.enabled !== false);
-    });
-  });
-
-  if (!enabled) {
-    setStatus('paused');
-    return;
-  }
-
-  const hostname = window.location.hostname;
-  const currency = getCurrencyFromDomain(hostname);
-
-  const product = getProductDetails();
-  if (!product) {
-    setStatus('not_product');
-    return;
-  }
-
-  // Preserve scanStartedAt from quickInit if already scanning to avoid progress bar jump
-  if (currentStatus !== 'scanning') {
-    scanStartedAt = Date.now();
-  }
   toastShown = false;
+  scanStartedAt = Date.now();
   setStatus('scanning');
 
-  chrome.runtime.sendMessage(
-    {
-      type: 'SEARCH_ALI',
-      payload: {
-        asin: product.asin,
-        title: product.title,
-        price: product.price,
-        imageUrl: product.imageUrl,
-        currency,
-        domain: hostname.includes('ca') ? 'amazon.ca' : 'amazon.com',
-      },
-    },
-    (response) => {
-      console.log('Background Response:', response);
-      if (response && response.success && response.data) {
-        const comparison = response.data;
-        if (comparison.found && comparison.match) {
-          setStatus('found', comparison.match);
-        } else {
-          setStatus('not_found');
-        }
-      } else {
-        console.error('Background API call failed:', response?.error);
-        setStatus('error');
-      }
-    }
-  );
-};
+  await sleep(delay);
+  const product = await readProduct(isCurrent);
+  if (!isCurrent()) return;
+  if (!product) { setStatus('not_product'); return; }
+  if (!product.title || !product.price) { setStatus('unreadable'); return; }
 
-const init = debounce(() => {
-  runAnalysis();
-}, 300);
+  const response = await chrome.runtime
+    .sendMessage({
+      type: 'SEARCH_ALI',
+      payload: { ...product, domain: product.currency === 'CAD' ? 'amazon.ca' : 'amazon.com' },
+    })
+    .catch(() => null);
+  if (!isCurrent()) return;
+
+  if (!response?.success) {
+    setStatus(response?.reason === 'unreadable' ? 'unreadable' : 'error');
+  } else if (response.data?.found && response.data.match) {
+    setStatus('found', response.data.match);
+    recordDeal(product.asin, product.currency, response.data.match.savings).catch(() => {});
+  } else {
+    setStatus('not_found');
+  }
+}
+
+/** Choosing another colour or size changes the address without loading a new page. */
+function watchForAnotherProduct() {
+  let asin = getAsin(window.location.pathname);
+  const timer = setInterval(() => {
+    if (!chrome.runtime?.id) { clearInterval(timer); return; } // The extension was updated or removed
+    const next = getAsin(window.location.pathname);
+    if (next === asin) return;
+    asin = next;
+    clearExistingBanners();
+    start(1500);
+  }, 1000);
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.enabled) {
+    if (changes.enabled.newValue === false) clearExistingBanners();
+    start();
+  }
+});
 
 // Remove any existing toast/banner containers before rendering new ones
 const clearExistingBanners = () => {
@@ -219,9 +199,5 @@ const showStatusBanner = (type: StatusBannerType) => {
   renderInShadow('deep-match-banner', (onClose) => <StatusBanner type={type} onClose={onClose} />);
 };
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => { quickInit(); init(); });
-} else {
-  quickInit();
-  init();
-}
+start(300);
+watchForAnotherProduct();

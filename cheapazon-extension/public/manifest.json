@@ -1,8 +1,8 @@
 {
     "manifest_version": 3,
     "name": "Deep Match",
-    "version": "1.0.5",
-    "description": "Automatically find the absolute lowest prices while you shop.",
+    "version": "1.0.6",
+    "description": "Shopping on Amazon? See similar items for less on AliExpress. Uses affiliate links, at no extra cost to you.",
     "icons": {
         "16": "icon16.png",
         "32": "icon32.png",

@@ -1,48 +1,45 @@
 import { describe, it, expect } from 'vitest';
-import { cleanTitle } from './scraper';
+import { cleanTitle, getAsin, parsePrice } from './scraper';
+import { isSupportedSite } from './currency';
 
 describe('cleanTitle', () => {
-    it('should clean English titles by removing special characters', () => {
-        const input = 'Samsung Galaxy S24 Ultra (Titanium Gray) - 512GB';
-        const expected = 'Samsung Galaxy S24 Ultra Titanium Gray - 512GB';
-        // Note: The regex /[^\p{L}\p{N}\s\-]/gu allows letters, numbers, spaces, and hyphens. 
-        // Parentheses () are NOT allowed, so they should be removed.
-        expect(cleanTitle(input)).toBe(expected);
+    it('keeps what the backend needs to read sizes', () => {
+        expect(cleanTitle('  ARZOPA Monitor,  15.6\'\' 1080P\n (USB-C) ')).toBe('ARZOPA Monitor, 15.6\'\' 1080P (USB-C)');
     });
-
-    it('should preserve Korean characters', () => {
-        const input = '[삼성전자] 갤럭시 S24 울트라 256GB';
-        const expected = '삼성전자 갤럭시 S24 울트라 256GB'; // Brackets [] removed
-        expect(cleanTitle(input)).toBe(expected);
+    it('does not cut "New" out of words', () => {
+        expect(cleanTitle('Newborn Baby Swaddle')).toBe('Newborn Baby Swaddle');
     });
+});
 
-    it('should preserve Japanese characters', () => {
-        const input = 'ソニー ワイヤレスノイズキャンセリングイヤホン WF-1000XM4';
-        const expected = 'ソニー ワイヤレスノイズキャンセリングイヤホン WF-1000XM4';
-        expect(cleanTitle(input)).toBe(expected);
+describe('getAsin', () => {
+    it('reads the product addresses Amazon uses', () => {
+        expect(getAsin('/Some-Name/dp/B0ABCDEFGH/ref=sr_1_1')).toBe('B0ABCDEFGH');
+        expect(getAsin('/gp/product/B0ABCDEFGH')).toBe('B0ABCDEFGH');
+        expect(getAsin('/gp/aw/d/B0ABCDEFGH')).toBe('B0ABCDEFGH');
+        expect(getAsin('/s')).toBe('');
     });
+});
 
-    it('should preserve Chinese characters', () => {
-        const input = 'Apple iPhone 15 Pro Max (256 GB) - 原色钛金属';
-        const expected = 'Apple iPhone 15 Pro Max 256 GB - 原色钛金属'; // Parentheses removed
-        expect(cleanTitle(input)).toBe(expected);
+describe('parsePrice', () => {
+    it('reads amounts and uses the site currency for a plain dollar sign', () => {
+        expect(parsePrice('$1,299.99', 'USD')).toEqual({ price: 1299.99, currency: 'USD' });
+        expect(parsePrice('$20.00', 'CAD')).toEqual({ price: 20, currency: 'CAD' });
     });
-
-    it('should remove "New", "2025", "Latest Model" keywords', () => {
-        const input = 'New Apple iPhone 15 2025 Latest Model';
-        const expected = 'Apple iPhone 15';
-        expect(cleanTitle(input)).toBe(expected);
+    it('follows the display currency and refuses the ones we do not compare', () => {
+        expect(parsePrice('CAD 20.00', 'USD')).toEqual({ price: 20, currency: 'CAD' });
+        expect(parsePrice('KRW 45,000', 'USD')).toBeNull();
+        expect(parsePrice('€20.00', 'USD')).toBeNull();
     });
-
-    it('should handle mixed content and excessive spaces', () => {
-        const input = '  Samsung   Galaxy   !!!   S24   ';
-        const expected = 'Samsung Galaxy S24';
-        expect(cleanTitle(input)).toBe(expected);
+    it('returns nothing for text without an amount', () => {
+        expect(parsePrice(' ', 'USD')).toBeNull();
+        expect(parsePrice('Currently unavailable', 'USD')).toBeNull();
     });
+});
 
-    it('should preserve hyphens', () => {
-        const input = 'USB-C Cable - 6ft';
-        const expected = 'USB-C Cable - 6ft';
-        expect(cleanTitle(input)).toBe(expected);
+describe('isSupportedSite', () => {
+    it('does not take amazon.com.au for amazon.com', () => {
+        expect(isSupportedSite('www.amazon.com')).toBe(true);
+        expect(isSupportedSite('www.amazon.ca')).toBe(true);
+        expect(isSupportedSite('www.amazon.com.au')).toBe(false);
     });
 });

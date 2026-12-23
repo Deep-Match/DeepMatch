@@ -1,32 +1,29 @@
-console.log('Deep Match Background Script Running');
+const API_URL = 'https://make-it-cheaper.vercel.app/api/compare';
+const TIMEOUT_MS = 25000;
 
-chrome.runtime.onInstalled.addListener(() => {
-    console.log('Deep Match Extension Installed');
-});
+type SearchResult =
+    | { success: true; data: unknown }
+    | { success: false; reason: 'unreadable' | 'unavailable' };
+
+async function search(payload: unknown): Promise<SearchResult> {
+    try {
+        const response = await fetch(API_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+        if (response.status === 400) return { success: false, reason: 'unreadable' };
+        if (!response.ok) return { success: false, reason: 'unavailable' };
+        return { success: true, data: await response.json() };
+    } catch (error) {
+        console.warn('[Deep Match] Price search failed:', error);
+        return { success: false, reason: 'unavailable' };
+    }
+}
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (message.type === 'SEARCH_ALI') {
-        const { asin, title, price, imageUrl, currency, domain } = message.payload;
-        const API_BASE_URL = 'https://make-it-cheaper.vercel.app'; // Production
-        console.log('[Background] Searching AliExpress for:', title);
-
-        fetch(`${API_BASE_URL}/api/compare`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ asin, title, price, imageUrl, currency, domain }),
-        })
-            .then(response => response.json())
-            .then(data => {
-                console.log('[Background] API Response:', data);
-                sendResponse({ success: true, data });
-            })
-            .catch(error => {
-                console.error('[Background] API Error:', error);
-                sendResponse({ success: false, error: error.message });
-            });
-
-        return true; // Keep message channel open for async response
-    }
+    if (message.type !== 'SEARCH_ALI') return;
+    search(message.payload).then(sendResponse);
+    return true; // Keep the channel open for the async response
 });
