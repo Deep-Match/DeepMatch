@@ -1,5 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { CONSENT_KEY, hasConsent } from '../utils/consent';
 import { getAsin, getProductDetails } from '../utils/scraper';
 import { recordDeal } from '../utils/stats';
 import Toast from '../components/Toast';
@@ -104,6 +105,7 @@ async function start(delay = 0) {
   const id = ++scanId;
   const isCurrent = () => id === scanId;
 
+  if (!(await hasConsent())) return; // The popup asks for it
   if (!(await isEnabled())) { if (isCurrent()) setStatus('paused'); return; }
   if (!isCurrent()) return;
   if (!getAsin(window.location.pathname)) { setStatus('not_product'); return; }
@@ -150,8 +152,8 @@ function watchForAnotherProduct() {
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.enabled) {
-    if (changes.enabled.newValue === false) clearExistingBanners();
+  if (area === 'local' && (changes.enabled || changes[CONSENT_KEY])) {
+    if (changes.enabled?.newValue === false) clearExistingBanners();
     start();
   }
 });

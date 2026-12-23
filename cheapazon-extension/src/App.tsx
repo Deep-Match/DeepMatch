@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import Consent from './components/Consent'
+import { hasConsent } from './utils/consent'
 import { isSupportedSite } from './utils/currency'
 
 type ContentStatus = 'idle' | 'scanning' | 'found' | 'not_found' | 'error' | 'unreadable' | 'not_product' | 'paused' | 'needs_reload'
@@ -14,6 +16,7 @@ type MatchData = {
 
 function App() {
   const [enabled, setEnabled] = useState(true)
+  const [consent, setConsent] = useState<boolean | null>(null)
   const [showAllToasts, setShowAllToasts] = useState(false)
   const [isAmazon, setIsAmazon] = useState(false)
   const [contentStatus, setContentStatus] = useState<ContentStatus | null>(null)
@@ -27,6 +30,7 @@ function App() {
 
   useEffect(() => {
     let activeTabUrl = ''
+    hasConsent().then(setConsent)
 
     type LiveStatusPayload = { status: ContentStatus; match: MatchData | null; scanStartedAt: number; url: string }
 
@@ -150,6 +154,8 @@ function App() {
   const isOff = !enabled
 
   const renderBody = () => {
+    if (consent === null) return null
+    if (!consent) return <Consent onAgree={() => setConsent(true)} />
     if (!enabled) return <StatePaused />
     if (!isAmazon) return <StateNonAmazon />
 
@@ -215,7 +221,7 @@ function App() {
             Deep Match
           </span>
         </div>
-        <button
+        {consent && <button
           role="switch"
           aria-checked={enabled}
           onClick={handleToggle}
@@ -226,7 +232,7 @@ function App() {
             className="block w-5 h-5 bg-white rounded-full shadow transition-transform"
             style={{ transform: enabled ? 'translateX(22px)' : 'translateX(2px)', marginTop: '2px' }}
           />
-        </button>
+        </button>}
       </div>
 
       <div className="border-t border-gray-100" />
@@ -236,7 +242,7 @@ function App() {
         {renderBody()}
 
         {/* Settings */}
-        <div className="mt-4 pt-3 border-t border-gray-100">
+        {consent && <div className="mt-4 pt-3 border-t border-gray-100">
           <label className="flex items-start gap-2 cursor-pointer">
             <input
               type="checkbox"
@@ -252,7 +258,7 @@ function App() {
               </p>
             </div>
           </label>
-        </div>
+        </div>}
       </div>
 
       {/* Stats */}
@@ -319,13 +325,13 @@ function StateScanning({ scanStartedAt, complete }: { scanStartedAt: number; com
     progress < 30
       ? 'Reading product…'
       : progress < 65
-      ? 'Searching AliExpress…'
+      ? 'Searching for similar items…'
       : 'Matching product & image…'
 
   return (
     <div>
       <div className="flex items-center justify-between mb-2">
-        <span className="text-sm font-medium text-gray-700">Searching on AliExpress…</span>
+        <span className="text-sm font-medium text-gray-700">Looking for a lower price…</span>
         <span className="text-sm font-semibold" style={{ color: '#284677' }}>{progress}%</span>
       </div>
       <div className="w-full rounded-full h-2 overflow-hidden" style={{ backgroundColor: '#E3E9F4' }}>
@@ -386,12 +392,12 @@ function StateFound({ match }: { match: MatchData }) {
               className="mt-2 block w-full text-center text-white text-xs font-bold py-1.5 px-3 rounded-lg transition-colors hover:opacity-90"
               style={{ backgroundColor: '#111' }}
             >
-              See it on AliExpress
+              See similar item
             </a>
           </div>
         </div>
         <p className="mt-2 leading-snug text-gray-500" style={{ fontSize: '11px' }}>
-          Similar, not always identical. Shipping and tax may be extra. Affiliate link: we may earn a commission, at no extra cost to you.
+          Similar, not always identical. Opens our partner marketplace: it may ship from overseas, and shipping and tax may be extra. Affiliate link: we may earn a commission, at no extra cost to you.
         </p>
       </div>
     </div>
@@ -403,7 +409,7 @@ function StateNotFound() {
     <div className="text-center py-2">
       <div className="text-3xl mb-2">🔍</div>
       <p className="text-sm font-semibold text-gray-700">No cheaper alternative found</p>
-      <p className="mt-1 text-xs text-gray-400">Nothing similar and cheaper on AliExpress for this item.</p>
+      <p className="mt-1 text-xs text-gray-400">We found nothing similar for less.</p>
     </div>
   )
 }
@@ -438,10 +444,10 @@ function StateNonAmazon() {
       <h2 className="text-base font-semibold text-gray-900 mb-4">Deep Match works on Amazon</h2>
       <div className="space-y-3 mb-4">
         <Step num="1" text="Browse a product on Amazon" />
-        <Step num="2" text="We auto-compare it on AliExpress" />
+        <Step num="2" text="We look for a similar item for less" />
         <Step num="3" text="A banner alerts you if it's cheaper" />
       </div>
-      <p className="text-xs text-gray-500 mb-4">Supported: amazon.com · amazon.ca. Links to AliExpress are affiliate links: we may earn a commission, at no extra cost to you.</p>
+      <p className="text-xs text-gray-500 mb-4">Supported: amazon.com · amazon.ca. Item links are affiliate links: we may earn a commission, at no extra cost to you.</p>
       <a
         href="https://www.amazon.com"
         target="_blank"

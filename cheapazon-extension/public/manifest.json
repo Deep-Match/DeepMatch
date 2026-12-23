@@ -1,15 +1,15 @@
 {
     "manifest_version": 3,
     "name": "Deep Match",
-    "version": "1.0.6",
-    "description": "Shopping on Amazon? See similar items for less on AliExpress. Uses affiliate links, at no extra cost to you.",
+    "version": "1.0.7",
+    "description": "See similar items for less while you shop on Amazon. Uses affiliate links, at no extra cost to you.",
     "icons": {
         "16": "icon16.png",
         "32": "icon32.png",
         "48": "icon48.png",
         "128": "icon128.png"
     },
-    "permissions": ["storage", "activeTab"],
+    "permissions": ["storage"],
     "host_permissions": [
         "*://*.amazon.com/*",
         "*://*.amazon.ca/*"

@@ -77,13 +77,13 @@ const Toast: React.FC<ToastProps> = ({ match, onClose }) => {
                                 rel="noopener noreferrer sponsored"
                                 className="block w-full text-center bg-gray-900 hover:bg-black text-white text-sm font-bold py-2 px-4 rounded-lg shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-0.5 active:translate-y-0"
                             >
-                                See it on AliExpress
+                                See similar item
                             </a>
                         </div>
                     </div>
 
                     <p className="mt-3 text-[11px] leading-snug text-gray-500">
-                        Similar, not always identical. Shipping and tax may be extra. Affiliate link: we may earn a commission, at no extra cost to you.
+                        Similar, not always identical. Opens our partner marketplace: it may ship from overseas, and shipping and tax may be extra. Affiliate link: we may earn a commission, at no extra cost to you.
                     </p>
                 </div>
             </div>
