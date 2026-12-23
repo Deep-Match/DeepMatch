@@ -17,6 +17,8 @@ export const MIN_SAVINGS_RATIO = 0.05;
 const MIN_TITLE_SCORE = 0.45;
 /** Broaden the search until at least this many products pass the title check. */
 const ENOUGH_CANDIDATES = 5;
+/** Share of the stated specs that makes the first, most specific search good enough on its own. */
+const GOOD_SPEC_FIT = 0.75;
 /** Only the best titles get an image comparison, because each one is a download. */
 const IMAGE_CHECK_LIMIT = 8;
 
@@ -110,7 +112,8 @@ export const searchAliExpress = async (product: AmazonProduct): Promise<AliExpre
     const minPrice = product.price * MIN_PRICE_RATIO;
 
     const seen = new Set<string>();
-    const candidates: { raw: RawProduct; rank: number }[] = [];
+    const candidates: { raw: RawProduct; rank: number; fit: number }[] = [];
+    let searches = 0;
 
     for (const keywords of parsed.queries) {
         const results = await callAliExpress('aliexpress.affiliate.product.query', {
@@ -135,9 +138,10 @@ export const searchAliExpress = async (product: AmazonProduct): Promise<AliExpre
             const verdict = scoreCandidate(parsed, raw.product_title);
             if (!verdict.ok || verdict.score < MIN_TITLE_SCORE) continue;
             const popularity = Math.min(1, Math.log10(1 + Number(raw.lastest_volume || 0)) / 3);
-            candidates.push({ raw, rank: verdict.score + 0.15 * popularity });
+            candidates.push({ raw, fit: verdict.fit, rank: 0.7 * verdict.score + 0.6 * verdict.fit + 0.15 * popularity });
         }
-        if (candidates.length >= ENOUGH_CANDIDATES) break;
+        searches += 1;
+        if (candidates.length >= ENOUGH_CANDIDATES && (searches >= 2 || candidates.some(c => c.fit >= GOOD_SPEC_FIT))) break;
     }
 
     console.log(`[Match] "${parsed.query}" -> ${candidates.length} of ${seen.size} products passed`);

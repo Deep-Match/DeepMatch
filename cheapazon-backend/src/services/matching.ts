@@ -31,7 +31,7 @@ const PRODUCT_NOUNS: string[][] = [
     ['massage gun', 'fascia gun', 'muscle massager', 'massager', 'percussion massager'],
     ['toothbrush'], ['water flosser', 'oral irrigator', 'dental flosser'],
     ['hair dryer brush', 'hot air brush', 'blow dryer brush', 'hot air comb', 'hair styler', 'hot comb', 'air styler'], ['hair dryer', 'blow dryer', 'hairdryer'],
-    ['hair straightener', 'flat iron'], ['curling iron', 'hair curler', 'curling wand'], ['hair clipper', 'hair clippers', 'hair trimmer', 'trimmer', 'clippers'], ['shaver', 'electric razor', 'razor'],
+    ['hair straightener', 'flat iron'], ['curling iron', 'hair curler', 'curling wand'], ['hair clipper', 'hair clippers', 'hair trimmer', 'trimmer', 'clippers'], ['shaver', 'electric razor', 'razor'], ['epilator', 'hair remover'], ['photo frame', 'picture frame'], ['garment steamer', 'clothes steamer', 'fabric steamer', 'steamer'], ['jump rope'], ['cabinet lights', 'cabinet light', 'cabinet lighting', 'closet light', 'closet lights'], ['bike light', 'bicycle light', 'bike lights'], ['steam iron', 'iron'], ['microscope'], ['pet clipper', 'dog clipper', 'dog grooming kit', 'pet grooming kit'],
     ['nail lamp', 'nail dryer'], ['nail drill'], ['makeup mirror', 'vanity mirror', 'mirror'], ['makeup brush', 'makeup brushes'],
     ['coffee grinder', 'bean grinder', 'grinder', 'coffee mill'], ['milk frother', 'frother'], ['espresso machine', 'coffee machine', 'coffee maker'], ['kettle'],
     ['air fryer'], ['blender', 'juicer'], ['food scale', 'kitchen scale', 'scale'], ['meat thermometer', 'food thermometer', 'thermometer'],
@@ -41,7 +41,7 @@ const PRODUCT_NOUNS: string[][] = [
     ['resistance bands', 'resistance band', 'exercise bands', 'resistance tubes', 'pull rope'], ['yoga mat', 'exercise mat'], ['dumbbell', 'dumbbells'], ['jump rope', 'skipping rope'], ['ab roller', 'ab wheel'], ['foam roller'], ['massage chair'],
     ['backpack'], ['crossbody bag', 'shoulder bag', 'handbag', 'sling bag', 'chest bag'], ['wallet'], ['luggage', 'suitcase'], ['packing cubes'], ['umbrella'], ['sunglasses'],
     ['sleeping bag'], ['tent'], ['camping chair', 'folding chair'], ['hammock'], ['cooler'],
-    ['standing desk', 'desk converter', 'desk riser'], ['office chair', 'gaming chair', 'chair'], ['seat cushion', 'cushion'], ['pillow'], ['blanket'], ['curtains', 'curtain'], ['bed sheets', 'sheet set'], ['rug', 'carpet'], ['shoe rack'], ['storage bins', 'storage box', 'organizer'],
+    ['standing desk converter', 'desk converter', 'desk riser', 'sit stand desk riser', 'standing converter'], ['standing desk', 'sit stand desk', 'electric desk'], ['office chair', 'gaming chair', 'chair'], ['seat cushion', 'cushion'], ['pillow'], ['blanket'], ['curtains', 'curtain'], ['bed sheets', 'sheet set'], ['rug', 'carpet'], ['shoe rack'], ['storage bins', 'storage box', 'organizer'],
     ['swaddle', 'sleep sack', 'sleeping sack'], ['stroller'], ['baby carrier'],
     ['cat litter box', 'litter box'], ['pet feeder', 'cat feeder', 'dog feeder', 'automatic feeder'], ['water fountain', 'pet fountain', 'cat fountain'], ['dog bed', 'cat bed', 'pet bed'], ['dog harness', 'harness'], ['cat tree', 'cat tower'],
     ['drill', 'screwdriver'], ['impact wrench'], ['multimeter'], ['laser level'], ['soldering iron'], ['garden hose', 'water hose', 'hose'], ['pressure washer', 'water gun'], ['chainsaw'], ['tool set', 'tool kit'],
@@ -60,7 +60,7 @@ const ACCESSORY_WORDS = new Set([
 const TRAILING_ACCESSORY = new Set([
     'stand', 'holder', 'mount', 'bracket', 'arm', 'battery', 'batteries', 'band', 'bands', 'filter', 'filters', 'bag', 'box', 'pad', 'pads',
     'cable', 'cord', 'charger', 'adapter', 'head', 'heads', 'brush', 'screen', 'glass', 'lens', 'switch', 'switches', 'kit', 'hose', 'nozzle',
-    'base', 'motor', 'pump', 'stylus', 'light', 'lights', 'board', 'plate', 'tips', 'eartips', 'hook', 'cap', 'caps', 'mat', 'wheel', 'remote', 'connector', 'splitter', 'shelf',
+    'base', 'motor', 'pump', 'stylus', 'light', 'lights', 'board', 'plate', 'tips', 'eartips', 'hook', 'cap', 'caps', 'mat', 'wheel', 'remote', 'connector', 'splitter', 'shelf', 'converter', 'riser',
 ]);
 
 /** People buy these for the name, so another brand is not "the same thing for less". */
@@ -70,6 +70,80 @@ const NAME_BRANDS = new Set([
     'nespresso', 'keurig', 'kitchenaid', 'philips', 'braun', 'dewalt', 'makita', 'milwaukee', 'bosch', 'stanley', 'yeti', 'owala', 'crocs', 'shark', 'irobot', 'roomba',
     'lenovo', 'dell', 'hp', 'asus', 'acer', 'lg', 'intel', 'amd', 'nvidia', 'sandisk', 'seagate', 'crucial', 'kingston', 'anker', 'ugreen', 'xiaomi',
 ]);
+
+/** Units that decide the size of the product: a different value is a different product. */
+const SIZE_UNITS = new Set(['inch', 'cm', 'g', 'ml', 'gb', 'in1', 'heads']);
+/** Units that describe how strong it is: much less than the Amazon item is a cheaper grade. */
+const POWER_UNITS = new Set(['mah', 'dpi', 'pa', 'psi', 'w', 'lm']);
+const UNIT_FACTORS: Record<string, [string, number]> = {
+    inch: ['inch', 1], ft: ['cm', 30.48], feet: ['cm', 30.48], m: ['cm', 100], meters: ['cm', 100], cm: ['cm', 1],
+    lb: ['g', 453.6], lbs: ['g', 453.6], pounds: ['g', 453.6], kg: ['g', 1000],
+    l: ['ml', 1000], liter: ['ml', 1000], litre: ['ml', 1000], ml: ['ml', 1], gb: ['gb', 1], tb: ['gb', 1000],
+    mah: ['mah', 1], dpi: ['dpi', 1], pa: ['pa', 1], kpa: ['pa', 1000], psi: ['psi', 1], w: ['w', 1], lm: ['lm', 1], lumens: ['lm', 1],
+};
+const SPEC_PATTERN = new RegExp(`(\\d+(?:\\.\\d+)?)(k)?\\s?(${Object.keys(UNIT_FACTORS).sort((a, b) => b.length - a.length).join('|')})\\b`, 'g');
+
+/** Things a buyer would miss if the cheaper item did not have them. */
+const FEATURES: [string, RegExp][] = [
+    ['wireless charger', /\bwireless(ly)? charg/], ['gps', /\bgps\b/], ['fm radio', /\bfm\b/], ['rgb', /\brgb\b/], ['hot swap', /\bhot ?swap/],
+    ['noise cancelling', /\b(noise cancel|anc)\w*/], ['temperature control', /\b(temperature control|constant temperature|variable temperature)/],
+    ['led display', /\b(led|lcd|digital) (display|screen)\b/], ['auto keystone', /\bkeystone\b/], ['self emptying', /\b(self|auto) ?(empty|dust|clean)/],
+    ['tri mode', /\btri(ple)? mode|\b3 mode/], ['conical burr', /\bburr\b/], ['heated', /\bheat(ed|ing)\b/], ['solar', /\bsolar\b/], ['foldable', /\b(fold(able|ing)?|collapsible)\b/],
+    ['touch screen', /\btouch ?screen\b/], ['night vision', /\bnight vision\b/], ['heart rate', /\bheart rate\b/], ['remote control', /\bremote\b/], ['timer', /\btimer\b/],
+    ['usb c', /\busb c\b/], ['magnetic', /\b(magnetic|magnet|magsafe)\b/], ['waterproof', /\b(waterproof|ip ?x?\d+)\b/], ['app control', /\bapp\b/], ['oled', /\b(amoled|oled)\b/],
+];
+/** Kinds of the same product that buyers do not swap for each other. */
+const VARIANTS: RegExp[] = [/\b(open ear|ear hooks?|ear clip|bone conduction|air conduction)\b/, /\b(sim card|4g|lte)\b/, /\bneckband\b/, /\bover ear\b/];
+
+export function readSpecs(normalized: string): Map<string, number[]> {
+    const text = normalized
+        .replace(/(\d+(?:\.\d+)?)((?:\s?[x*,|&+-]\s?\d+(?:\.\d+)?)+)\s?(inch|ft|m|cm|lbs?|kg|ml|l|gb)\b/g, (_, a, rest, unit) =>
+            [a, ...rest.match(/\d+(?:\.\d+)?/g)].map((n: string) => `${n} ${unit}`).join(' '));
+    const found = new Map<string, number[]>();
+    const add = (unit: string, value: number) => found.set(unit, [...(found.get(unit) ?? []), value]);
+    for (const [, n, k, unit] of text.matchAll(SPEC_PATTERN)) {
+        const [base, factor] = UNIT_FACTORS[unit];
+        add(base, Number(n) * factor * (k ? 1000 : 1));
+    }
+    for (const [, n] of text.matchAll(/\b(\d+) ?in ?1\b/g)) add('in1', Number(n));
+    for (const [, n] of text.matchAll(/\b(\d+) (?:\w+ ){0,2}heads\b/g)) add('heads', Number(n));
+    return found;
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) <= 0.12 * Math.max(a, b);
+
+/** 0..1 for how much of the Amazon item's stated specs and features the candidate also states, or a rejection. */
+function compareSpecs(amazon: string, ali: string): { fit: number; count: number } | { reason: string } {
+    if (VARIANTS.some(v => v.test(ali) !== v.test(amazon) && v.test(ali))) return { reason: 'different variant' };
+    const want = readSpecs(amazon);
+    const have = readSpecs(ali);
+    let total = 0;
+    let got = 0;
+    for (const [unit, values] of want) {
+        const offered = have.get(unit);
+        const matches = offered?.some(o => values.some(v => near(v, o))) ?? false;
+        const weight = SIZE_UNITS.has(unit) ? 2 : 1;
+        total += weight;
+        if (matches) got += weight;
+        else if (offered && (unit === 'inch' || unit === 'cm' || unit === 'g' || unit === 'ml')) return { reason: `different size (${unit})` };
+        else if (offered && POWER_UNITS.has(unit)) {
+            const best = Math.max(...offered);
+            const needed = Math.max(...values);
+            if (best > needed) got += weight;
+            else if (best < needed * 0.5) got -= weight;
+        }
+    }
+    for (const [, pattern] of FEATURES) {
+        if (!pattern.test(amazon)) continue;
+        total += 1;
+        if (pattern.test(ali)) got += 1;
+    }
+    for (const code of new Set(amazon.match(/\b(1080p|720p|2k|4k|8k|paw\d+|obd2|ip ?x?\d+|wifi ?6|android \d+)\b/g) ?? [])) {
+        total += 1;
+        if (ali.replace(/fhd|full hd/g, '1080p').includes(code)) got += 1;
+    }
+    return { fit: total ? Math.max(0, got / total) : 0.5, count: total };
+}
 
 const STOP_WORDS = new Set([
     'a', 'an', 'and', 'or', 'the', 'of', 'in', 'on', 'to', 'by', 'from', 'with', 'for', 'w', 'all', 'any', 'your', 'is', 'as', 'at', 'up', 'one', 'plus',
@@ -101,6 +175,8 @@ export interface ParsedTitle {
     /** Descriptive words used for scoring. */
     tokens: string[];
     normalized: string;
+    /** Word pairs from the product name ("sleeping pad"), used when the noun is not in the dictionary. */
+    namePairs: string[];
 }
 
 /** Uses that change which product it is, with the words sellers write for them. */
@@ -112,7 +188,7 @@ const CONTEXTS: Record<string, string[]> = {
     bike: ['bike', 'bicycle', 'motorcycle', 'cycling', 'mtb'],
 };
 
-export type MatchVerdict = { ok: true; score: number } | { ok: false; score: number; reason: string };
+export type MatchVerdict = { ok: true; score: number; fit: number } | { ok: false; score: number; reason: string };
 
 export function normalizeTitle(title: string): string {
     return title
@@ -120,6 +196,8 @@ export function normalizeTitle(title: string): string {
         .replace(/[\[(【][^\])】]*[\])】]/g, ' ')
         .replace(/(\d+)[\s,](\d{3})(?=\s?(pa|mah|dpi|lm|lumens|rpm)\b)/g, '$1$2')
         .replace(/(\d+(?:\.\d+)?)\s*(?:''|"|”|″|-?\s?inch(?:es)?\b)/g, '$1 inch ')
+        // Extension 1.0.5 and older sends "15.6" as "15 6".
+        .replace(/\b(\d{1,2}) (\d) ?(?=(inch|l|liter|ft|lbs?|kg)\b)/g, '$1.$2 ')
         .replace(/\bw\//g, ' with ')
         .replace(/\btype[\s-]?c\b/g, 'usb c')
         .replace(/[^a-z0-9.,|;&+\s]/g, ' ')
@@ -168,7 +246,7 @@ export function parseTitle(title: string): ParsedTitle {
     const normalized = normalizeTitle(title);
     const head = productPart(normalized);
     const firstSegment = head.split(/[,|;]/)[0];
-    const noun = findNoun(firstSegment) ?? findNoun(head) ?? findNoun(normalized);
+    const noun = findNoun(firstSegment) ?? findNoun(head);
 
     const all = words(normalized);
     const informative = (w: string) => !STOP_WORDS.has(w) && w.length > 1 && !/^\d+$/.test(w);
@@ -200,8 +278,19 @@ export function parseTitle(title: string): ParsedTitle {
     const withBrand = (list: string[]) => join(brand ? [brand, ...list] : list);
     const query = withBrand(queryWords);
     const nameOnly = noun ? withBrand([...context.filter(c => !noun.name.includes(c)), ...noun.name.split(' ')]) : '';
-    const queries = [...new Set([query, withBrand(broadWords), nameOnly])].filter(Boolean);
-    return { nouns: noun ? noun.group : [], brand, query, queries, context, head, tokens, normalized };
+    const detail = noun ? withBrand([...queryWords.slice(0, -noun.name.split(' ').length), ...searchableSpecs(normalized), ...noun.name.split(' ')]) : '';
+    const queries = [...new Set([detail, query, withBrand(broadWords), nameOnly])].filter(Boolean);
+    const nameWords = words(firstSegment.replace(/\b\d.*$/, '')).filter(w => informative(w) && !looksLikeBrandOrModel(w, title)).slice(0, 5).map(stem);
+    const namePairs = nameWords.slice(1).map((w, i) => `${nameWords[i]} ${w}`);
+    return { nouns: noun ? noun.group : [], brand, query, queries, context, head, tokens, normalized, namePairs };
+}
+
+/** The two or three specs worth searching for: size first, then distinguishing features. */
+function searchableSpecs(normalized: string): string[] {
+    const size = normalized.match(/(?<![\d.])\d+(?:\.\d+)? ?(?:inch|ft|lbs?|ml|l|gb)\b|\b\d+ in 1\b/)?.[0];
+    const code = normalized.match(/\b(paw\d+|\d+pa|\d+dpi|4k|2k|1080p|\d+psi|\d+mah)\b/)?.[0];
+    const features = FEATURES.filter(([name, p]) => p.test(normalized) && !['waterproof', 'usb c', 'remote control', 'timer', 'app control'].includes(name)).map(([name]) => name);
+    return [size, code, ...features.slice(0, size && code ? 1 : 2)].filter((v): v is string => Boolean(v)).flatMap(v => v.split(' '));
 }
 
 /** Model codes (K617, C20) and the leading word when it is written like a brand. */
@@ -246,6 +335,17 @@ export function scoreCandidate(amazon: ParsedTitle, aliTitle: string): MatchVerd
         }
     }
 
+    // The first product a seller names is what they sell; ours further along is usually a stuffed keyword.
+    const own = findNoun(part);
+    const stuffed = amazon.nouns.length > 0 && own !== null && !own.group.some(n => amazon.nouns.includes(n));
+    const stemmed = ` ${partWords.map(stem).join(' ')} `;
+    if (!amazon.nouns.length && amazon.namePairs.length && !amazon.namePairs.some(p => stemmed.includes(` ${p} `))) {
+        return { ok: false, score: 0, reason: 'different product' };
+    }
+    if (/\b(women|womens|ladies|female|bikini)\b/.test(normalized) && !/\b(men|mens|male|unisex)\b/.test(normalized) && /\b(men|mens)\b/.test(amazon.normalized) && !/\b(women|womens|unisex)\b/.test(amazon.normalized)) {
+        return { ok: false, score: 0, reason: 'for women' };
+    }
+
     const accessory = partWords.find(w => ACCESSORY_WORDS.has(w) && !amazonHead.has(w));
     if (accessory) return { ok: false, score: 0, reason: `accessory (${accessory})` };
 
@@ -261,11 +361,16 @@ export function scoreCandidate(amazon: ParsedTitle, aliTitle: string): MatchVerd
         return { ok: false, score: 0, reason: `not for ${amazon.context.join('/')}` };
     }
 
+    const specs = compareSpecs(amazon.normalized, normalized);
+    if ('reason' in specs) return { ok: false, score: 0, reason: specs.reason };
+
     const ali = new Set(aliWords.map(stem));
     const share = (list: string[]) => (list.length ? list.filter(w => ali.has(stem(w))).length / list.length : 0);
     // Titles rarely share more than half of their wording even for the same item, hence the uneven weights.
     const score = 0.45 * share(amazon.query.split(' ')) + 0.9 * share(amazon.tokens);
-    return { ok: true, score: Math.min(1, score) };
+    // Too few of the stated specs: showing nothing beats showing a different product.
+    if (specs.count >= 3 && specs.fit < 0.3) return { ok: false, score, reason: 'specs do not match' };
+    return { ok: true, score: Math.max(0, Math.min(1, score) - (stuffed ? 0.3 : 0)), fit: specs.fit };
 }
 
 const stem = (w: string) => (w.length > 4 && /[^s]s$/.test(w) ? w.slice(0, -1) : w);

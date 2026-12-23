@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTitle, scoreCandidate } from './matching';
+import { normalizeTitle, parseTitle, readSpecs, scoreCandidate } from './matching';
 
 const accepts = (amazon: string, ali: string) => {
     const verdict = scoreCandidate(parseTitle(amazon), ali);
@@ -45,4 +45,26 @@ test('a well-known brand only matches the same brand', () => {
     const airpods = 'Apple AirPods Pro 2 Wireless Earbuds, Active Noise Cancellation';
     assert.equal(accepts(airpods, 'Baseus Bluetooth Headphones Wireless Earbuds Active Noise Cancellation'), false);
     assert.equal(accepts('LEGO Star Wars Millennium Falcon 75375', 'LED Light For Lego 75375 Star Wars Millennium Falcon'), false);
+});
+
+test('rejects another size and prefers the one with the same specs', () => {
+    const tablet = 'Kids Tablet 10 inch Android 14, 4GB RAM 64GB ROM, WiFi 6, Dual Camera';
+    assert.equal(accepts(tablet, 'BDF 7 Inch Kid Tablet Android 13, 4GB RAM 64GB ROM, Dual Camera'), false);
+
+    const mouse = parseTitle('Wireless Gaming Mouse, Tri-Mode 2.4G/USB-C/Bluetooth, 26000 DPI PAW3395 Sensor');
+    const same = scoreCandidate(mouse, 'ATTACK SHARK X3 Wireless Gaming Mouse Tri-Mode PAW3395 26K DPI Sensor');
+    const cheaperGrade = scoreCandidate(mouse, 'Wireless Mouse Bluetooth 2.4G Type-C Tri-Mode 8000 DPI Gaming Mouse');
+    assert.ok(same.ok && (!cheaperGrade.ok || same.fit > cheaperGrade.fit));
+});
+
+test('reads sizes in other units and the decimals extension v1.0.5 loses', () => {
+    assert.deepEqual(readSpecs(normalizeTitle('Portable Monitor 15 6 inch')).get('inch'), [15.6]);
+    assert.deepEqual(readSpecs(normalizeTitle('Gooseneck Kettle 0.8L')).get('ml'), [800]);
+    assert.ok(accepts('Digital Kitchen Scale 22lb Stainless Steel', 'Electronic Kitchen Scale Stainless Steel 10kg Digital Food Scale'));
+});
+
+test('products outside the dictionary still have to share the product name', () => {
+    const pad = 'Inflatable Sleeping Pad for Camping with Built-in Pump and Pillow';
+    assert.equal(accepts(pad, 'PVC Kids Flight Sleeping Footrest Pillow Inflatable Travel Foot Rest Pillow Foot Pad'), false);
+    assert.equal(accepts('Digital Picture Frame 10.1 inch WiFi', 'AC Adapter for Sony Digital Picture Photo Frame Power Supply'), false);
 });
