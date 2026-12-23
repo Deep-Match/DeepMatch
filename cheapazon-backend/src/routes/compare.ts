@@ -1,225 +1,153 @@
 import express, { Request, Response } from 'express';
-import { searchAliExpress, getAliExpressProductDetails } from '../services/aliexpress';
-import { AmazonProduct, ComparisonResponse } from '../types';
+import { searchAliExpress, getAliExpressProductDetails, MIN_SAVINGS_RATIO } from '../services/aliexpress';
+import { AliExpressProduct, AmazonProduct, ComparisonResponse } from '../types';
 import prisma from '../lib/prisma';
 
 const router = express.Router();
 
-router.post('/', async (req: Request, res: Response) => {
+const HOUR = 60 * 60 * 1000;
+const NO_MATCH_TTL = 24 * HOUR;
+const PRICE_TTL = 12 * HOUR;
+/** After this long, search again instead of only refreshing the price of the old match. */
+const MATCH_TTL = 7 * 24 * HOUR;
+
+/** The database is only a cache. If it is down, log it and carry on without it. */
+async function tryDb<T>(label: string, action: () => Promise<T>): Promise<T | null> {
     try {
-        const product: AmazonProduct = req.body;
-
-        if (!product || !product.title || !product.price) {
-            res.status(400).json({ error: 'Invalid product data' });
-            return;
-        }
-
-        // 1. Check Cache (Now using composite key: ASIN + Currency)
-        const cached = await prisma.sourceProduct.findUnique({
-            where: {
-                asin_currency: {
-                    asin: product.asin,
-                    currency: product.currency
-                }
-            },
-            include: { matchResult: true }
-        });
-
-        if (cached) {
-            // A. Negative Caching (No Match Found Previously)
-            if (!cached.matchResult) {
-                const lastUpdated = new Date(cached.updatedAt).getTime();
-                const now = new Date().getTime();
-                const hoursSinceUpdate = (now - lastUpdated) / (1000 * 60 * 60);
-
-                if (hoursSinceUpdate < 24) {
-                    console.log(`[Cache Hit] Negative Match (No Ali Equivalent) for ${product.asin} (${product.currency})`);
-                    res.json({ found: false });
-                    return;
-                }
-                console.log(`[Cache Expired] Negative Match expired. Retrying search for ${product.asin} (${product.currency})`);
-            }
-            // B. Positive Caching (Match Exists)
-            else {
-                const lastChecked = new Date(cached.matchResult.lastChecked).getTime();
-                const now = new Date().getTime();
-                const hoursDiff = (now - lastChecked) / (1000 * 60 * 60);
-
-                // If Fresh (< 12h) -> Return Immediately
-                if (hoursDiff < 12) {
-                    console.log(`[Cache Hit] Returning valid match for ${product.asin} (${product.currency})`);
-                    const response: ComparisonResponse = {
-                        found: true,
-                        match: {
-                            aliTitle: cached.matchResult.aliTitle,
-                            aliPrice: cached.matchResult.aliPrice,
-                            shipping: 0,
-                            currency: cached.matchResult.currency as 'USD' | 'CAD',
-                            savings: cached.matchResult.savings,
-                            affiliateUrl: cached.matchResult.aliUrl,
-                            imageUrl: cached.matchResult.aliImageUrl,
-                            aliProductId: cached.matchResult.aliProductId || undefined
-                        }
-                    };
-                    res.json(response);
-                    return;
-                }
-
-                // If Stale (> 12h) -> Optimize: Single Item Refresh
-                if (cached.matchResult.aliProductId) {
-                    console.log(`[Cache Stale] Refreshing Price via ID: ${cached.matchResult.aliProductId}`);
-                    const refreshed = await getAliExpressProductDetails(cached.matchResult.aliProductId, product.currency);
-
-                    if (refreshed) {
-                        // C. Bait & Switch Protection (Simple Title Similarity Check)
-                        // If titles are drastically different (e.g. length diff > 50 chars or completely different words), invalid.
-                        // For now, trusting ID if valid product returned.
-
-                        const newSavings = product.price - refreshed.aliPrice;
-
-                        // Update DB
-                        await prisma.matchResult.update({
-                            where: { sourceProductId: cached.id },
-                            data: {
-                                aliPrice: refreshed.aliPrice,
-                                savings: newSavings,
-                                lastChecked: new Date(),
-                                aliTitle: refreshed.aliTitle, // Update title in case it changed slightly
-                                aliUrl: refreshed.affiliateUrl,
-                                currency: refreshed.currency // Ensure currency matches
-                            }
-                        });
-
-                        console.log(`[Cache Refresh] Success. New Savings: ${newSavings}`);
-                        res.json({
-                            found: true,
-                            match: { ...refreshed, savings: newSavings }
-                        });
-                        return;
-                    } else {
-                        console.warn(`[Cache Refresh] Failed to fetch details for ID ${cached.matchResult.aliProductId}. Fallback to full search.`);
-                    }
-                }
-            }
-        }
-
-        // 2. Full Search (Fallback or First Time)
-        // If we contain a cached entry (stale negative or stale positive with failed refresh), we update it.
-        // If strict new, we create.
-
-        console.log(`[Full Search] Triggering AI Search for ${product.asin} (${product.currency})`);
-        const match = await searchAliExpress(product);
-
-        if (match) {
-            // Upsert Logic (Using composite key)
-            await prisma.sourceProduct.upsert({
-                where: {
-                    asin_currency: {
-                        asin: product.asin,
-                        currency: product.currency
-                    }
-                },
-                update: {
-                    price: product.price,
-                    updatedAt: new Date(),
-                    matchResult: {
-                        upsert: {
-                            create: {
-                                aliTitle: match.aliTitle,
-                                aliPrice: match.aliPrice,
-                                aliUrl: match.affiliateUrl,
-                                aliImageUrl: match.imageUrl,
-                                savings: match.savings,
-                                currency: match.currency,
-                                aliProductId: String(match.aliProductId),
-                                lastChecked: new Date()
-                            },
-                            update: {
-                                aliTitle: match.aliTitle,
-                                aliPrice: match.aliPrice,
-                                aliUrl: match.affiliateUrl,
-                                aliImageUrl: match.imageUrl,
-                                savings: match.savings,
-                                currency: match.currency,
-                                aliProductId: String(match.aliProductId),
-                                lastChecked: new Date()
-                            }
-                        }
-                    }
-                },
-                create: {
-                    asin: product.asin,
-                    title: product.title,
-                    price: product.price,
-                    currency: product.currency,
-                    imageUrl: product.imageUrl,
-                    updatedAt: new Date(),
-                    matchResult: {
-                        create: {
-                            aliTitle: match.aliTitle,
-                            aliPrice: match.aliPrice,
-                            aliUrl: match.affiliateUrl,
-                            aliImageUrl: match.imageUrl,
-                            savings: match.savings,
-                            currency: match.currency,
-                            aliProductId: String(match.aliProductId)
-                        }
-                    }
-                }
-            });
-        } else {
-            // Negative Match: Record that we found nothing for this ASIN + Currency
-            const existing = await prisma.sourceProduct.findUnique({
-                where: {
-                    asin_currency: {
-                        asin: product.asin,
-                        currency: product.currency
-                    }
-                }
-            });
-
-            if (existing) {
-                await prisma.sourceProduct.update({
-                    where: {
-                        asin_currency: {
-                            asin: product.asin,
-                            currency: product.currency
-                        }
-                    },
-                    data: {
-                        updatedAt: new Date(),
-                        price: product.price
-                        // Optional: delete matchResult if it existed? Maybe keep history? 
-                        // For "Negative Caching" to work as "No Match Found", matchResult should be null.
-                        // If it WAS a match but now isn't, we should probably delete matchResult.
-                    }
-                });
-                // Optionally delete matchResult if we want to enforce "No Match" state
-                // await prisma.matchResult.delete({ where: { sourceProductId: existing.id } }).catch(() => {});
-            } else {
-                await prisma.sourceProduct.create({
-                    data: {
-                        asin: product.asin,
-                        title: product.title,
-                        price: product.price,
-                        currency: product.currency,
-                        imageUrl: product.imageUrl,
-                        updatedAt: new Date() // Sets the "negative cache" expiration timer
-                    }
-                });
-            }
-        }
-
-        const response: ComparisonResponse = {
-            found: !!match,
-            match: match || undefined
-        };
-
-        res.json(response);
+        return await action();
     } catch (error) {
-        console.error('Error in comparison route:', error);
-        // Throw to Global Error Handler
-        throw error;
+        console.error(`[DB] ${label} failed, continuing without cache:`, error instanceof Error ? error.message.replace(/\s+/g, ' ').trim() : error);
+        return null;
+    }
+}
+
+const age = (date: Date) => Date.now() - new Date(date).getTime();
+
+/** The Amazon price may have changed since the match was stored, so work out the saving again. */
+function toResponse(match: AliExpressProduct | null, amazonPrice: number): ComparisonResponse {
+    if (!match) return { found: false };
+    const savings = Math.round((amazonPrice - match.aliPrice) * 100) / 100;
+    if (savings < amazonPrice * MIN_SAVINGS_RATIO) return { found: false };
+    return { found: true, match: { ...match, savings } };
+}
+
+async function lookup(product: AmazonProduct): Promise<ComparisonResponse> {
+    const where = { asin_currency: { asin: product.asin, currency: product.currency } };
+    const cached = product.asin
+        ? await tryDb('read', () => prisma.sourceProduct.findUnique({ where, include: { matchResult: true } }))
+        : null;
+
+    if (cached && !cached.matchResult && age(cached.updatedAt) < NO_MATCH_TTL) {
+        return { found: false };
+    }
+
+    const old = cached?.matchResult;
+    if (cached && old) {
+        if (age(old.lastChecked) < PRICE_TTL) {
+            return toResponse({
+                aliTitle: old.aliTitle,
+                aliPrice: old.aliPrice,
+                shipping: 0,
+                currency: old.currency as 'USD' | 'CAD',
+                savings: old.savings,
+                affiliateUrl: old.aliUrl,
+                imageUrl: old.aliImageUrl,
+                aliProductId: old.aliProductId || undefined,
+            }, product.price);
+        }
+
+        if (old.aliProductId && age(cached.updatedAt) < MATCH_TTL) {
+            const refreshed = await getAliExpressProductDetails(old.aliProductId, product).catch(error => {
+                console.warn('[Cache Refresh] Failed, searching again:', error instanceof Error ? error.message : error);
+                return null;
+            });
+            if (refreshed && toResponse(refreshed, product.price).found) {
+                await tryDb('price refresh', () => prisma.matchResult.update({
+                    where: { sourceProductId: cached.id },
+                    data: {
+                        aliTitle: refreshed.aliTitle,
+                        aliPrice: refreshed.aliPrice,
+                        aliUrl: refreshed.affiliateUrl,
+                        currency: refreshed.currency,
+                        savings: refreshed.savings,
+                        lastChecked: new Date(),
+                    },
+                }));
+                return toResponse(refreshed, product.price);
+            }
+        }
+    }
+
+    const match = await searchAliExpress(product);
+    if (product.asin) await tryDb('write', () => save(product, match));
+    return toResponse(match, product.price);
+}
+
+async function save(product: AmazonProduct, match: AliExpressProduct | null) {
+    const where = { asin_currency: { asin: product.asin, currency: product.currency } };
+    const source = await prisma.sourceProduct.upsert({
+        where,
+        update: { title: product.title, price: product.price, updatedAt: new Date() },
+        create: {
+            asin: product.asin,
+            title: product.title,
+            price: product.price,
+            currency: product.currency,
+            imageUrl: product.imageUrl,
+        },
+    });
+
+    if (!match) {
+        // Otherwise the old match would come back on the next visit.
+        await prisma.matchResult.deleteMany({ where: { sourceProductId: source.id } });
+        return;
+    }
+
+    const data = {
+        aliTitle: match.aliTitle,
+        aliPrice: match.aliPrice,
+        aliUrl: match.affiliateUrl,
+        aliImageUrl: match.imageUrl,
+        savings: match.savings,
+        currency: match.currency,
+        aliProductId: match.aliProductId ?? null,
+        lastChecked: new Date(),
+    };
+    await prisma.matchResult.upsert({
+        where: { sourceProductId: source.id },
+        update: data,
+        create: { ...data, sourceProductId: source.id },
+    });
+}
+
+/** The server downloads this URL, so accept nothing but Amazon's image hosts. */
+const isAmazonImage = (url: unknown): url is string =>
+    typeof url === 'string' && /^https:\/\/([a-z0-9-]+\.)*(media-amazon|ssl-images-amazon)\.com\//i.test(url);
+
+router.post('/', async (req: Request, res: Response) => {
+    const body = req.body ?? {};
+    const price = Number(body.price);
+    if (typeof body.title !== 'string' || !body.title.trim() || !(price > 0)) {
+        // Shows up in the logs when the extension fails to read a product page.
+        console.warn(`[Compare] Unreadable product: asin=${body.asin} price=${body.price} title=${body.title ? 'yes' : 'no'}`);
+        res.status(400).json({ error: 'Invalid product data' });
+        return;
+    }
+
+    const product: AmazonProduct = {
+        asin: typeof body.asin === 'string' ? body.asin.slice(0, 20) : '',
+        title: body.title.slice(0, 500),
+        price,
+        currency: body.currency === 'CAD' ? 'CAD' : 'USD',
+        domain: body.currency === 'CAD' ? 'amazon.ca' : 'amazon.com',
+        imageUrl: isAmazonImage(body.imageUrl) ? body.imageUrl : undefined,
+    };
+
+    try {
+        res.json(await lookup(product));
+    } catch (error) {
+        console.error('[Compare] Failed:', error instanceof Error ? error.message : error);
+        res.status(502).json({ error: 'Price search is unavailable' });
     }
 });
 
