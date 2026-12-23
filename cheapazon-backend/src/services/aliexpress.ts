@@ -2,7 +2,7 @@ import axios from 'axios';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
 import { AmazonProduct, AliExpressProduct } from '../types';
-import { parseTitle, scoreCandidate } from './matching';
+import { isTrustedStore, mayHaveResult, parseTitle, scoreCandidate } from './matching';
 import { calculateImageScore } from './scoring';
 dotenv.config();
 
@@ -30,6 +30,7 @@ interface RawProduct {
     target_sale_price: string;
     target_sale_price_currency: string;
     lastest_volume?: string | number;
+    shop_name?: string;
 }
 
 /** AliExpress prices depend on where the parcel goes, so always ask for the shopper's country. */
@@ -102,17 +103,23 @@ export const getAliExpressProductDetails = async (aliProductId: string, product:
         ship_to_country: shipToCountry(product.currency),
     });
     if (!raw?.promotion_link || !(parseFloat(raw.target_sale_price) > 0)) return null;
+    if (!isTrustedStore(parseTitle(product.title), raw.shop_name)) return null;
     return toProduct(raw, product.price);
 };
 
 /** Finds a cheaper equivalent. Null means nothing suitable; it throws when AliExpress cannot be reached. */
 export const searchAliExpress = async (product: AmazonProduct): Promise<AliExpressProduct | null> => {
     const parsed = parseTitle(product.title);
+    if (!mayHaveResult(parsed)) {
+        console.log(`[Match] no search for brand "${parsed.brand}"`);
+        return null;
+    }
     const maxPrice = product.price * (1 - MIN_SAVINGS_RATIO);
     const minPrice = product.price * MIN_PRICE_RATIO;
 
     const seen = new Set<string>();
     const candidates: { raw: RawProduct; rank: number; fit: number }[] = [];
+    const otherStores = new Set<string>();
     let searches = 0;
 
     for (const keywords of parsed.queries) {
@@ -135,6 +142,10 @@ export const searchAliExpress = async (product: AmazonProduct): Promise<AliExpre
             // The price filter of the API is only approximate, so check again.
             if (!raw.promotion_link || !(price >= minPrice && price <= maxPrice)) continue;
 
+            if (!isTrustedStore(parsed, raw.shop_name)) {
+                otherStores.add(raw.shop_name ?? 'no store name');
+                continue;
+            }
             const verdict = scoreCandidate(parsed, raw.product_title);
             if (!verdict.ok || verdict.score < MIN_TITLE_SCORE) continue;
             const popularity = Math.min(1, Math.log10(1 + Number(raw.lastest_volume || 0)) / 3);
@@ -145,6 +156,7 @@ export const searchAliExpress = async (product: AmazonProduct): Promise<AliExpre
     }
 
     console.log(`[Match] "${parsed.query}" -> ${candidates.length} of ${seen.size} products passed`);
+    if (otherStores.size) console.log(`[Match] skipped stores for ${parsed.brand}: ${[...otherStores].slice(0, 8).join(' | ')}`);
     if (candidates.length === 0) return null;
 
     candidates.sort((a, b) => b.rank - a.rank);

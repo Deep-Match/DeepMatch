@@ -2,7 +2,7 @@ import express, { Request, Response } from 'express';
 import { searchAliExpress, getAliExpressProductDetails, MIN_SAVINGS_RATIO } from '../services/aliexpress';
 import { AliExpressProduct, AmazonProduct, ComparisonResponse } from '../types';
 import prisma from '../lib/prisma';
-import { foreignBrand } from '../services/matching';
+import { mayHaveResult, parseTitle } from '../services/matching';
 
 const router = express.Router();
 
@@ -11,6 +11,9 @@ const NO_MATCH_TTL = 24 * HOUR;
 const PRICE_TTL = 12 * HOUR;
 /** After this long, search again instead of only refreshing the price of the old match. */
 const MATCH_TTL = 7 * 24 * HOUR;
+
+/** Matches stored before this were chosen by older matching rules, so search again. Move it when the rules change. */
+const RULES_SINCE = new Date('2026-12-24T08:00:00Z');
 
 /** The database is only a cache. If it is down, log it and carry on without it. */
 async function tryDb<T>(label: string, action: () => Promise<T>): Promise<T | null> {
@@ -33,6 +36,8 @@ function toResponse(match: AliExpressProduct | null, amazonPrice: number): Compa
 }
 
 async function lookup(product: AmazonProduct): Promise<ComparisonResponse> {
+    if (!mayHaveResult(parseTitle(product.title))) return { found: false };
+
     const where = { asin_currency: { asin: product.asin, currency: product.currency } };
     const cached = product.asin
         ? await tryDb('read', () => prisma.sourceProduct.findUnique({ where, include: { matchResult: true } }))
@@ -42,9 +47,8 @@ async function lookup(product: AmazonProduct): Promise<ComparisonResponse> {
         return { found: false };
     }
 
-    // Matches stored before the brand rule was added must not come back.
-    const stored = cached?.matchResult;
-    const old = stored && !foreignBrand(product.title, stored.aliTitle) ? stored : null;
+    // A match chosen by older rules must not come back.
+    const old = cached && new Date(cached.updatedAt) >= RULES_SINCE ? cached.matchResult : null;
     if (cached && old) {
         if (age(old.lastChecked) < PRICE_TTL) {
             return toResponse({

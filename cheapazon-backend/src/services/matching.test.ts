@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeTitle, parseTitle, readSpecs, scoreCandidate } from './matching';
+import { isTrustedStore, mayHaveResult, normalizeTitle, parseTitle, readSpecs, scoreCandidate } from './matching';
 
 const accepts = (amazon: string, ali: string) => {
     const verdict = scoreCandidate(parseTitle(amazon), ali);
@@ -55,6 +55,31 @@ test('a well-known brand the Amazon item does not have is rejected', () => {
     assert.ok(verdict('21V Cordless Drill Electric Power Drill Driver Set with Charger').ok);
     assert.ok(verdict('Brushless Cordless Drill Driver Compatible with Makita 18V Battery Electric Drill').ok);
     assert.ok(accepts('Wireless Gaming Mouse Tri-Mode PAW3395 26000 DPI', 'ATTACK SHARK X3 Wireless Gaming Mouse Tri-Mode PAW3395 26K DPI'));
+});
+
+test('well-known brands get no result, except from their own official store', () => {
+    const shows = (title: string) => mayHaveResult(parseTitle(title));
+    for (const title of ['DEWALT 20V MAX Cordless Drill Driver Kit DCD771C2', 'New Apple AirPods Pro 2 Wireless Earbuds', '2024 Apple iPad 10.9 inch Tablet',
+        'Philips Sonicare ProtectiveClean 4100 Electric Toothbrush', 'BLACK+DECKER 20V Cordless Drill', 'Amazon Echo Dot Smart Speaker', 'Xiaomi Smart Band 9']) {
+        assert.equal(shows(title), false, title);
+    }
+    for (const title of ['Anker Portable Charger 20000mAh Power Bank', 'ATTACK SHARK X3 Wireless Gaming Mouse', 'Apple Corer Slicer Peeler Stainless Steel',
+        'Phone Case for Apple iPhone 15', 'Amazon Basics Laptop Stand', 'AVID POWER 20V Cordless Drill']) {
+        assert.equal(shows(title), true, title);
+    }
+    const anker = parseTitle('Anker Portable Charger 20000mAh Power Bank');
+    assert.equal(isTrustedStore(anker, 'ANKER Official Store'), true);
+    assert.equal(isTrustedStore(anker, 'Anker Global Store'), false);
+    assert.equal(isTrustedStore(anker, undefined), false);
+    assert.equal(isTrustedStore(parseTitle('Laptop Stand Adjustable'), undefined), true);
+});
+
+test('a desk lamp is not a book light, and a drill is not a rotary hammer', () => {
+    const lamp = 'LED Desk Lamp with Adjustable Arm, 3 Light Modes, Touch Control';
+    assert.equal(accepts(lamp, '1 pcs USB Rechargeable Book Light 3 Color Adjustable LED Reading Lamp with Clamp Eye-Care Night Light for Bed, Study Desk'), false);
+    assert.ok(accepts(lamp, 'LED Desk Lamp Touch Control 3 Light Modes Foldable Arm Dimmable Table Lamp Eye Protection Reading Lamp'));
+    const drill = 'AVID POWER 20V Cordless Electric Power Drill Driver Set 3/8 with 22 Accessories, Charger';
+    assert.equal(accepts(drill, 'Brushless Cordless Rotary Hammer Drill 26mm Four-speed Electric Hammer Power Tools For Dewalt 20V Battery'), false);
 });
 
 test('rejects another size and prefers the one with the same specs', () => {

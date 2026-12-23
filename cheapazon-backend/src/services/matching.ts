@@ -26,7 +26,8 @@ const PRODUCT_NOUNS: string[][] = [
     ['router'], ['ssd', 'solid state drive'], ['flash drive', 'usb drive', 'usb stick', 'thumb drive'], ['memory card', 'sd card'],
     ['tablet'], ['e reader', 'ereader'], ['drone', 'quadcopter'], ['gimbal'], ['tripod', 'selfie stick'], ['ring light'],
     ['strip lights', 'strip light', 'led strip', 'light strip', 'tape light'], ['string lights', 'fairy lights', 'string light'],
-    ['desk lamp', 'table lamp', 'reading lamp', 'lamp', 'desk light', 'night light', 'reading light', 'floor lamp'],
+    ['desk lamp', 'table lamp', 'desk light', 'table light'], ['bedside lamp', 'nightstand lamp', 'bedside light', 'table lamp'], ['floor lamp', 'standing lamp'],
+    ['book light', 'reading light', 'reading lamp', 'clip light', 'clip on light'], ['night light', 'nightlight'], ['lamp'],
     ['lantern', 'tent light', 'camping light', 'camping lamp'], ['flashlight', 'torch'], ['headlamp', 'head lamp'], ['light bulb', 'bulb'], ['solar lights', 'solar light'],
     ['massage gun', 'fascia gun', 'muscle massager', 'massager', 'percussion massager'],
     ['toothbrush'], ['water flosser', 'oral irrigator', 'dental flosser'],
@@ -77,6 +78,16 @@ const NAME_BRANDS = new Set([
     'gucci', 'puma', 'lululemon', 'carhartt', 'oakley', 'disney', 'pokemon', 'barbie', 'nerf', 'sonicare', 'foreo', 'revlon', 'conair', 'wahl', 'gillette', 'airpods',
 ]);
 
+/**
+ * The only well-known brands that get a result, and only from the brand's own AliExpress store.
+ * A title and a price cannot tell a genuine product from a copy, so every other brand gets none.
+ * Add a brand here after the brand itself confirms the store.
+ */
+const OFFICIAL_STORES: Record<string, RegExp> = {
+    anker: /^anker official store$/i,
+    ugreen: /^ugreen official store$/i,
+};
+
 /** Often named only for compatibility or as a chip, or an ordinary word: these count as the maker only when they open the title. */
 const OPENING_ONLY = new Set([
     'apple', 'samsung', 'sony', 'google', 'microsoft', 'nintendo', 'playstation', 'xbox', 'garmin', 'fitbit', 'gopro', 'dji', 'canon', 'nikon', 'fujifilm', 'kindle',
@@ -105,7 +116,7 @@ const FEATURES: [string, RegExp][] = [
     ['usb c', /\busb c\b/], ['magnetic', /\b(magnetic|magnet|magsafe)\b/], ['waterproof', /\b(waterproof|ip ?x?\d+)\b/], ['app control', /\bapp\b/], ['oled', /\b(amoled|oled)\b/],
 ];
 /** Kinds of the same product that buyers do not swap for each other. */
-const VARIANTS: RegExp[] = [/\b(open ear|ear hooks?|ear clip|bone conduction|air conduction)\b/, /\b(sim card|4g|lte)\b/, /\bneckband\b/, /\bover ear\b/];
+const VARIANTS: RegExp[] = [/\b(open ear|ear hooks?|ear clip|bone conduction|air conduction)\b/, /\b(sim card|4g|lte)\b/, /\bneckband\b/, /\bover ear\b/, /\b(rotary hammer|hammer drill|(electric|impact) hammers?)\b/];
 
 export function readSpecs(normalized: string): Map<string, number[]> {
     const text = normalized
@@ -157,7 +168,9 @@ function compareSpecs(amazon: string, ali: string): { fit: number; count: number
     return { fit: total ? Math.max(0, got / total) : 0.5, count: total };
 }
 
-const TWO_WORD_BRANDS = ['magic bullet', 'hamilton beach', 'black decker', 'instant pot', 'crock pot', 'fisher price', 'hot wheels', 'oral b', 'hydro flask', 'under armour', 'north face', 'ray ban'];
+const TWO_WORD_BRANDS = ['magic bullet', 'hamilton beach', 'black decker', 'instant pot', 'crock pot', 'fisher price', 'hot wheels', 'oral b', 'hydro flask', 'under armour', 'north face', 'ray ban', 'echo dot', 'echo show', 'fire tv', 'fire hd'];
+/** Words sellers put before the brand. */
+const BEFORE_BRAND = /^(new|renewed|refurbished|genuine|original|official|the|amazon|20\d\d)$/;
 
 const STOP_WORDS = new Set([
     'a', 'an', 'and', 'or', 'the', 'of', 'in', 'on', 'to', 'by', 'from', 'with', 'for', 'w', 'all', 'any', 'your', 'is', 'as', 'at', 'up', 'one', 'plus',
@@ -290,8 +303,7 @@ export function parseTitle(title: string): ParsedTitle {
         broadWords = queryWords.slice(0, 3);
     }
     const join = (list: string[]) => [...new Set(list)].join(' ');
-    const firstWords = words(normalized).slice(0, 2);
-    const brand = TWO_WORD_BRANDS.find(b => b === firstWords.join(' ')) ?? firstWords.find(w => NAME_BRANDS.has(w)) ?? null;
+    const brand = openingBrand(normalized);
     const withBrand = (list: string[]) => join(brand ? [brand, ...list] : list);
     const query = withBrand(queryWords);
     const nameOnly = noun ? withBrand([...context.filter(c => !noun.name.includes(c)), ...noun.name.split(' ')]) : '';
@@ -301,6 +313,25 @@ export function parseTitle(title: string): ParsedTitle {
     const namePairs = nameWords.slice(1).map((w, i) => `${nameWords[i]} ${w}`);
     return { nouns: noun ? noun.group : [], brand, query, queries, context, head, tokens, normalized, title, namePairs };
 }
+
+/** The well-known brand that makes the product. "Attack Shark" and "apple corer" are not Shark and Apple. */
+function openingBrand(normalized: string): string | null {
+    const list = words(normalized);
+    while (list.length && BEFORE_BRAND.test(list[0])) list.shift();
+    const [first = '', second = ''] = list;
+    const both = TWO_WORD_BRANDS.find(b => b === `${first} ${second}`);
+    if (both) return both;
+    if (first === 'apple' && /^(corer|slicer|peeler|cutter|divider|picker)$/.test(second)) return null;
+    if (NAME_BRANDS.has(first)) return first;
+    return NAME_BRANDS.has(second) && !OPENING_ONLY.has(second) ? second : null;
+}
+
+/** False for a well-known brand without an official AliExpress store: show nothing rather than a possible copy. */
+export const mayHaveResult = (parsed: ParsedTitle): boolean => !parsed.brand || parsed.brand in OFFICIAL_STORES;
+
+/** For a well-known brand, only its own store counts. An unknown store name is a no. */
+export const isTrustedStore = (parsed: ParsedTitle, storeName: string | undefined): boolean =>
+    !parsed.brand || (OFFICIAL_STORES[parsed.brand]?.test((storeName ?? '').trim()) ?? false);
 
 /** The two or three specs worth searching for: size first, then distinguishing features. */
 function searchableSpecs(normalized: string): string[] {
