@@ -3,6 +3,7 @@ import { searchAliExpress, getAliExpressProductDetails, MIN_SAVINGS_RATIO } from
 import { AliExpressProduct, AmazonProduct, ComparisonResponse } from '../types';
 import prisma from '../lib/prisma';
 import { mayHaveResult, parseTitle } from '../services/matching';
+import { isBook } from '../services/mismatch';
 
 const router = express.Router();
 
@@ -13,7 +14,7 @@ const PRICE_TTL = 12 * HOUR;
 const MATCH_TTL = 7 * 24 * HOUR;
 
 /** Matches stored before this were chosen by older matching rules, so search again. Move it when the rules change. */
-const RULES_SINCE = new Date('2026-12-24T08:00:00Z');
+const RULES_SINCE = new Date('2026-12-26T08:00:00Z');
 
 /** The database is only a cache. If it is down, log it and carry on without it. */
 async function tryDb<T>(label: string, action: () => Promise<T>): Promise<T | null> {
@@ -36,7 +37,7 @@ function toResponse(match: AliExpressProduct | null, amazonPrice: number): Compa
 }
 
 async function lookup(product: AmazonProduct): Promise<ComparisonResponse> {
-    if (!mayHaveResult(parseTitle(product.title))) return { found: false };
+    if (isBook(product.asin) || !mayHaveResult(parseTitle(product.title))) return { found: false };
 
     const where = { asin_currency: { asin: product.asin, currency: product.currency } };
     const cached = product.asin
