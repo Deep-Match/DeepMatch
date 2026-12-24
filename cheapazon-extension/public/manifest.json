@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Deep Match",
-    "version": "1.0.7",
+    "version": "1.0.8",
     "description": "See similar items for less while you shop on Amazon. Uses affiliate links, at no extra cost to you.",
     "icons": {
         "16": "icon16.png",

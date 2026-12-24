@@ -34,17 +34,27 @@ const PRICE_BOXES = [
 /** Other products, unit prices and crossed-out list prices. */
 const NOT_THE_PRICE = '.a-text-price, .pricePerUnit, .a-carousel, [id*="sponsored" i], [id*="sims" i], [id*="similar" i], [class*="sponsored" i], [id*="used" i]';
 
-/** Reads "$1,299.99". Null when the amount is in a currency we do not compare. */
+/** An amount in English ("1,299.99") or French ("1 299,99", on Amazon.ca) notation. */
+const AMOUNT = /\d{1,3}(?:[,.\s]\d{3})+(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d{1,2})?(?!\d)/;
+
+const toNumber = (amount: string): number => {
+    // One or two digits after the last separator are cents. Every other separator groups thousands.
+    const cents = amount.match(/[.,](\d{1,2})$/)?.[1] ?? '';
+    const whole = cents ? amount.slice(0, -cents.length - 1) : amount;
+    return Number(`${whole.replace(/\D/g, '')}.${cents || 0}`);
+};
+
+/** Reads "$1,299.99" and "1 299,99 $". Null when the amount is in a currency we do not compare. */
 export const parsePrice = (text: string, siteCurrency: Currency): { price: number; currency: Currency } | null => {
-    const amount = text.match(/\d[\d,]*(?:\.\d+)?/);
+    const amount = text.match(AMOUNT);
     if (!amount) return null;
-    const price = parseFloat(amount[0].replace(/,/g, ''));
+    const price = toNumber(amount[0]);
     if (!(price > 0)) return null;
 
     // Shoppers can switch the display currency, for example to "KRW 45,000" or "CA$ 20.00".
     const unit = text.replace(/[\d.,\s\u00a0]/g, '').toUpperCase();
-    if (/CAD|CA\$|C\$/.test(unit)) return { price, currency: 'CAD' };
-    if (/USD|US\$/.test(unit)) return { price, currency: 'USD' };
+    if (/CAD|CA\$|C\$|\$CA/.test(unit)) return { price, currency: 'CAD' };
+    if (/USD|US\$|\$US/.test(unit)) return { price, currency: 'USD' };
     if (unit === '' || /^-?\$/.test(unit)) return { price, currency: siteCurrency };
     return null;
 };
@@ -54,7 +64,7 @@ const priceText = (element: Element): string => {
     const hidden = element.querySelector('.a-offscreen')?.textContent?.trim();
     if (hidden && /\d/.test(hidden)) return hidden;
 
-    const whole = element.querySelector('.a-price-whole')?.textContent?.replace(/[^\d,]/g, '');
+    const whole = element.querySelector('.a-price-whole')?.textContent?.replace(/\D/g, '');
     if (whole) {
         const symbol = element.querySelector('.a-price-symbol')?.textContent?.trim() ?? '';
         const fraction = element.querySelector('.a-price-fraction')?.textContent?.replace(/\D/g, '') || '00';
